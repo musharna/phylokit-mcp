@@ -129,8 +129,19 @@ of that cost was the model pasting the data file into tool calls; taking file
 paths (pre-registered re-run, 2026-10-18) brought it down to 1.26 times (1.04 to
 1.55).
 
+**Support values (field round, 2026-10).** A pre-registered confirmatory run asked,
+on held-out alignments of 30 to 90 taxa simulated with AliSim, which clades are
+supported at the 95% level. Claude Sonnet 5.5 with the server was right on 10 of 10;
+writing its own piqtree code, on 2 of 10. All 8 misses
+were runs that started the same UFBoot analysis and did not finish within the
+1800 s budget; on the runs that finished the two tied. So the server's edge here is
+getting a supported tree within a run, not a different answer. A second family
+(align, infer the tree, read off an alignment column) was 10 against 9. Pooled
+over both, the pre-registered sign test is 9 questions to 0, p = 0.004
+([results](https://github.com/musharna/phylokit-mcp/blob/main/benchmarks/agent_qa/field_2026-10-25_confirm/RESULTS.md)).
+
 We wrote the questions and ran the benchmark ourselves; an outside re-run is
-welcome. The benchmark does not score support values; method, controls and other
+welcome. The 38-question benchmark does not score support values; method, controls and other
 limitations are in [benchmarks/agent_qa](https://github.com/musharna/phylokit-mcp/blob/main/benchmarks/agent_qa/README.md);
 the Haiku and Sonnet runs:
 [2026-10-20 re-run](https://github.com/musharna/phylokit-mcp/blob/main/benchmarks/agent_qa/README.md#haiku-and-sonnet-re-run-2026-10-20).
