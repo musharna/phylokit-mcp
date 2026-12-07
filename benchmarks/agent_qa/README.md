@@ -256,7 +256,8 @@ Other limitations:
   least 2 (model choice), and both distance estimates fell in the tolerance
   (distances). Cases where the data do not support the answer are not
   tested, and those are where the server's bootstrap support matters most.
-- Support values are not scored. No question asks how well supported a
+- Support values are not scored here (the 2026-10 field round scores them:
+  `field_2026-10-25_confirm/RESULTS.md`). No question asks how well supported a
   clade is.
 - The server takes the alignment as a string, so the model has to read the
   file and copy its contents into the tool call. The largest file here is
