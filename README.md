@@ -132,11 +132,12 @@ paths (pre-registered re-run, 2026-10-18) brought it down to 1.26 times (1.04 to
 **Support values (field round, 2026-10).** A pre-registered confirmatory run asked,
 on held-out alignments of 30 to 90 taxa simulated with AliSim, which clades are
 supported at the 95% level. Claude Sonnet 5.5 with the server was right on 10 of 10;
-writing its own piqtree code, on 2 of 10 (exact sign test p = 0.002). All 8 misses
+writing its own piqtree code, on 2 of 10. All 8 misses
 were runs that started the same UFBoot analysis and did not finish within the
 1800 s budget; on the runs that finished the two tied. So the server's edge here is
 getting a supported tree within a run, not a different answer. A second family
-(align, infer the tree, read off an alignment column) was 10 against 9
+(align, infer the tree, read off an alignment column) was 10 against 9. Pooled
+over both, the pre-registered sign test is 9 questions to 0, p = 0.004
 ([results](https://github.com/musharna/phylokit-mcp/blob/main/benchmarks/agent_qa/field_2026-10-25_confirm/RESULTS.md)).
 
 We wrote the questions and ran the benchmark ourselves; an outside re-run is
