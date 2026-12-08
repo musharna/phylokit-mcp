@@ -10,6 +10,7 @@ necessary but NOT sufficient -- see the measurement below.
 
 from __future__ import annotations
 
+import numbers
 import os
 from typing import Any
 
@@ -149,6 +150,17 @@ SEED_MIN = 0
 SEED_MAX = 2**31 - 1
 
 
+def is_integer(value: object) -> bool:
+    """True for an int (numpy's included), False for bool and everything else.
+
+    Every count check calls this BEFORE comparing against its range. The range
+    comparison alone raised a bare TypeError on a string, None or list, which
+    the server's refusal wrapper does not convert; let a float through to crash
+    inside piqtree's binding; and took True as 1.
+    """
+    return isinstance(value, numbers.Integral) and not isinstance(value, bool)
+
+
 def validate_seed(seed: int) -> None:
     """Refuse a seed the engine cannot take, BEFORE any work is done.
 
@@ -156,7 +168,7 @@ def validate_seed(seed: int) -> None:
     or, for a negative seed, numpy's ValueError -- raised by the bootstrap only
     after the full maximum-likelihood search had already run.
     """
-    if isinstance(seed, bool) or not SEED_MIN <= seed <= SEED_MAX:
+    if not is_integer(seed) or not SEED_MIN <= seed <= SEED_MAX:
         raise ValueError(
             f"seed must be an integer between {SEED_MIN} and {SEED_MAX} "
             f"(IQ-TREE takes a 32-bit signed seed), got {seed!r}."

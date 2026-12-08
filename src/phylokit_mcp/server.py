@@ -563,8 +563,11 @@ def simulate_alignment(
         length: Number of sites.
         seed: Fixes the simulation.
     """
-    if not 1 <= length <= aln_mod.MAX_SITES:
-        raise ValueError(f"length must be between 1 and {aln_mod.MAX_SITES}.")
+    if not engine.is_integer(length) or not 1 <= length <= aln_mod.MAX_SITES:
+        raise ValueError(
+            f"length must be an integer between 1 and {aln_mod.MAX_SITES}, "
+            f"got {length!r}."
+        )
     engine.validate_seed(seed)
     # The molecule type comes from the model, as piqtree classifies it. It was
     # hard-wired to DNA, so an LG simulation came back summarised in the DNA
