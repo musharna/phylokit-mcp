@@ -79,3 +79,35 @@ def test_an_entry_without_statistics_is_kept_not_a_crash():
     assert list(subset) == ["JC", "broken"]
     assert resolved == {}
     assert warnings == []
+
+
+class Partial:
+    """An entry carrying only one of the two fields the same-model check reads."""
+
+    def __init__(self, **fields: float) -> None:
+        self.__dict__.update(fields)
+
+
+def test_entries_without_statistics_are_not_one_model():
+    # Issue #95: two stat-less entries both keyed (None, None) and were called
+    # one model. rank_models skips such entries; so must the same-model check,
+    # including an entry that has only one of the two fields.
+    stats = {
+        "JC": Stat(-100.0, 9),
+        "F81": Stat(-100.0, 9),  # a real pair, which must still be reported
+        "a": object(),
+        "b": object(),
+        "lnl_only_1": Partial(lnL=-50.0),
+        "lnl_only_2": Partial(lnL=-50.0),
+        "nfp_only_1": Partial(nfp=3),
+        "nfp_only_2": Partial(nfp=3),
+    }
+    _, _, warnings = restrict_models(stats, list(stats))
+    assert warnings == [
+        {
+            "code": "same_model_two_names",
+            "message": SAME_MODEL_MESSAGE,
+            "models": ["JC", "F81"],
+        }
+    ]
+    assert restrict_models(stats, ["a", "b"])[2] == []
