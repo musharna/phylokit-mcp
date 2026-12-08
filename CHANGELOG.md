@@ -6,6 +6,17 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Fixed
+
+- **A `seed`, `replicates` or `simulate_alignment` `length` that is not an
+  integer is refused by name** (#55). Each check compared the value against
+  its range before checking that it was an integer, so a string, `None` or a
+  list raised a bare `TypeError`, a float such as `5.0` passed and then
+  crashed inside piqtree, and `length=True` simulated one site. Each is now a
+  `ValueError` that names the argument and the value given. numpy integers are
+  still accepted. MCP clients were already shielded by the tool schema's own
+  type check; this is for callers of the Python functions.
+
 ## [0.10.0] — 2026-11-15
 
 ### Added

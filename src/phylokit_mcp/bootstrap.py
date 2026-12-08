@@ -37,7 +37,7 @@ from typing import Any
 
 import numpy as np
 
-from .engine import piqtree
+from .engine import is_integer, piqtree
 from .splits import Split, canonical_splits, format_split
 
 # Below this a support value is mostly sampling noise in its own right: the
@@ -159,18 +159,21 @@ def default_replicates(method: str) -> int:
 def validate_replicates(replicates: int, method: str = "bootstrap") -> None:
     validate_support_method(method)
     if method == "ufboot":
-        if not UFBOOT_MIN_REPLICATES <= replicates <= UFBOOT_MAX_REPLICATES:
+        if not (
+            is_integer(replicates)
+            and UFBOOT_MIN_REPLICATES <= replicates <= UFBOOT_MAX_REPLICATES
+        ):
             raise ValueError(
                 f"ufboot replicates must be between {UFBOOT_MIN_REPLICATES} and "
-                f"{UFBOOT_MAX_REPLICATES}, got {replicates}. IQ-TREE refuses UFBoot2 "
+                f"{UFBOOT_MAX_REPLICATES}, got {replicates!r}. IQ-TREE refuses UFBoot2 "
                 f"below {UFBOOT_MIN_REPLICATES}; it is cheap enough that the floor "
                 "costs little."
             )
         return
-    if not MIN_REPLICATES <= replicates <= MAX_REPLICATES:
+    if not is_integer(replicates) or not MIN_REPLICATES <= replicates <= MAX_REPLICATES:
         raise ValueError(
             f"replicates must be between {MIN_REPLICATES} and {MAX_REPLICATES}, "
-            f"got {replicates}. Fewer than {MIN_REPLICATES} gives a support value "
+            f"got {replicates!r}. Fewer than {MIN_REPLICATES} gives a support value "
             "whose own sampling error is larger than the differences it is being "
             "used to judge."
         )
