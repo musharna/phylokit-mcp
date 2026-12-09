@@ -160,7 +160,7 @@ def test_the_file_is_utf8_even_where_the_locale_is_not(dirs):
         PYTHONPATH=os.pathsep.join(filter(None, [package_dir, env.get("PYTHONPATH")])),
     )
     env[ENV] = str(root)
-    script = _CHILD.format(path=bytes(there), text=TEXT_U)
+    script = _CHILD.format(path=os.fsencode(there), text=TEXT_U)
     child = subprocess.run(
         [sys.executable, "-X", "utf8=0", "-c", script],
         env=env,
@@ -174,7 +174,7 @@ def test_the_file_is_utf8_even_where_the_locale_is_not(dirs):
     encoding, module, written = child.stdout.splitlines()
     assert codecs.lookup(encoding).name != "utf-8", encoding  # the locale differs
     assert ast.literal_eval(module) == os.fsencode(inputs.__file__)
-    assert ast.literal_eval(written) == bytes(there)
+    assert ast.literal_eval(written) == os.fsencode(there)
     assert there.read_bytes() == TEXT_U.encode("utf-8")
     assert read_path(str(there), "fasta_path") == TEXT_U
 
