@@ -251,17 +251,20 @@ def test_a_protein_model_simulates_and_summarises_protein(monkeypatch):
             ),
         ),
         ({"model": "XYZ"}, "Unknown substitution model: 'XYZ'"),
-        # Every edge unlengthed: seven names, and the message shows four.
+        # Every edge unlengthed: seven names, and the message shows the first
+        # four sorted, not in the order the tree lists them (a, b, ab, c). The
+        # internal nodes are labelled so that every name shown is one the tree
+        # chose: an unlabelled node would show cogent3's own name for it
+        # (edge.0, ...), an undocumented detail of that library.
         (
-            {"newick": "((a,b),(c,d),e);"},
-            "7 edge(s) have no branch length (e.g. ['a', 'b', 'c', 'd']). "
+            {"newick": "((a,b)ab,(c,d)cd,e);"},
+            "7 edge(s) have no branch length (e.g. ['a', 'ab', 'b', 'c']). "
             + NO_LENGTHS_TAIL,
         ),
-        # Some edges lengthed: only the three without one are named, the
-        # unnamed internal edge by the name the parser gives it.
+        # Some edges lengthed: only the three without one are named.
         (
-            {"newick": "((a:0.1,b):0.2,(c,d:0.1),e:0.3);"},
-            "3 edge(s) have no branch length (e.g. ['b', 'c', 'edge.1']). "
+            {"newick": "((a:0.1,b)ab:0.2,(c,d:0.1)cd,e:0.3);"},
+            "3 edge(s) have no branch length (e.g. ['b', 'c', 'cd']). "
             + NO_LENGTHS_TAIL,
         ),
     ],
