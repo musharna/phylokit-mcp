@@ -36,7 +36,8 @@ def test_records_are_joined_stripped_and_returned_in_file_order():
     of the input. Every line is stripped (CRLF, indents, tabs), a name is its
     header up to the first whitespace, a record's lines are joined in order,
     and records come back in file order, which `msa.align` relies on to check
-    that MAFFT kept it."""
+    that MAFFT kept it. The last record spans lines too: it is stored after the
+    loop, by a line of its own."""
     text = (
         ">b listed first\r\n"
         "  AC  \r\n"
@@ -49,7 +50,8 @@ def test_records_are_joined_stripped_and_returned_in_file_order():
         "\n"
         "GG\n"
         ">c\n"
-        "CCCC"
+        "CC\n"
+        "CC"
     )
     assert list(parse_fasta(text).items()) == [
         ("b", "ACGT"),
