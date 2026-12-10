@@ -188,9 +188,9 @@ def test_the_call_runs_on_a_daemon_thread_named_for_the_tool(monkeypatch):
 def test_each_beat_sends_the_seconds_elapsed_and_says_so(monkeypatch):
     """Two beats, read off the clock at 1.375 s and 2.625 s, compared whole.
 
-    The value is the elapsed seconds to one decimal; the total is None, since
-    the length of a call is not known in advance; the message names the tool
-    and the whole seconds. The call ends inside the second beat, so there are
+    The value is the elapsed seconds, unrounded; the total is None, since the
+    length of a call is not known in advance; the message names the tool and
+    the whole seconds. The call ends inside the second beat, so there are
     exactly two, and the call's own value comes back.
     """
     monkeypatch.setattr(server, "HEARTBEAT_S", 0.01)
@@ -204,8 +204,39 @@ def test_each_beat_sends_the_seconds_elapsed_and_says_so(monkeypatch):
 
     assert out == "tree"
     assert session.sent == [
-        (1.4, None, "infer_tree still running, 1 s"),
-        (2.6, None, "infer_tree still running, 3 s"),
+        (1.375, None, "infer_tree still running, 1 s"),
+        (2.625, None, "infer_tree still running, 3 s"),
+    ]
+
+
+def test_beats_closer_than_a_tenth_of_a_second_still_increase(monkeypatch):
+    """Readings 1/16 s apart send two values 1/16 s apart, not one value twice.
+
+    The protocol requires each progress value to exceed the one before. Rounded
+    to a tenth of a second, two beats less than 0.1 s apart could send the same
+    value: with the interval at 0.05 s, an SDK client in this process received
+    0.1, 0.1, 0.2. The message still gives whole seconds. The positive control
+    is a pair of readings a whole second apart, which reads the same either way.
+    """
+    monkeypatch.setattr(server, "HEARTBEAT_S", 0.05)
+
+    def beats(*readings: float) -> list[tuple]:
+        monkeypatch.setattr(server, "time", Clock(*readings))
+        work = Work()
+        session = Session(on_send=lambda n: work.end() if n == 2 else None)
+        out = on_a_worker(
+            lambda: server._with_heartbeat(work, context_with(session), "infer_tree")
+        )
+        assert out == "tree"
+        return session.sent
+
+    assert beats(100.0, 101.0, 102.0) == [
+        (1.0, None, "infer_tree still running, 1 s"),
+        (2.0, None, "infer_tree still running, 2 s"),
+    ]
+    assert beats(100.0, 100.0625, 100.125) == [
+        (0.0625, None, "infer_tree still running, 0 s"),
+        (0.125, None, "infer_tree still running, 0 s"),
     ]
 
 
@@ -233,7 +264,7 @@ def test_a_beat_that_cannot_be_sent_fails_the_call_with_the_whole_reason(monkeyp
         "but its result was not returned."
     )
     assert caught.value.__cause__ is gone
-    assert session.sent == [(1.4, None, "infer_tree still running, 1 s")]
+    assert session.sent == [(1.375, None, "infer_tree still running, 1 s")]
 
     monkeypatch.setattr(server, "time", Clock(100.0, 101.375))
     work = Work()
@@ -242,7 +273,7 @@ def test_a_beat_that_cannot_be_sent_fails_the_call_with_the_whole_reason(monkeyp
         lambda: server._with_heartbeat(work, context_with(session), "infer_tree")
     )
     assert out == "tree"
-    assert session.sent == [(1.4, None, "infer_tree still running, 1 s")]
+    assert session.sent == [(1.375, None, "infer_tree still running, 1 s")]
 
 
 def test_what_the_call_raises_reaches_the_caller_as_itself(monkeypatch):
@@ -289,7 +320,8 @@ def test_a_real_client_hears_every_beat_and_reads_a_refusal_whole(monkeypatch):
     alignment sent through the same client is refused, and the refusal's whole
     text reaches the client, where a crash would show only "Error executing tool".
     """
-    monkeypatch.setattr(server, "HEARTBEAT_S", 0.25)
+    # Under 0.1 s, where values rounded to a tenth of a second repeated.
+    monkeypatch.setattr(server, "HEARTBEAT_S", 0.05)
     pair = {"newick_a": TRUE_NEWICK, "newick_b": TRUE_NEWICK}
     expected = dict(server.compare_trees(**pair))
     with pytest.raises(AlignmentError) as direct:

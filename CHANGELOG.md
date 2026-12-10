@@ -16,6 +16,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   `ValueError` that names the argument and the value given. numpy integers are
   still accepted. MCP clients were already shielded by the tool schema's own
   type check; this is for callers of the Python functions.
+- **Progress values no longer repeat when beats are under 0.1 s apart** (#51).
+  The heartbeat rounded the elapsed seconds it sends as each progress value
+  to a tenth of a second, so with `PHYLOKIT_HEARTBEAT_S` below 0.1 two beats
+  could carry the same value (0.1, 0.1, 0.2 at 0.05 s), where the protocol
+  requires each to be larger than the last. The value is now the elapsed
+  seconds unrounded. At the default 15 s interval only the decimals change.
+  The message still gives whole seconds, now rounded once from the
+  unrounded time, so 1.46 s reads "1 s" where it read "2 s".
 
 ## [0.10.0] — 2026-11-15
 
