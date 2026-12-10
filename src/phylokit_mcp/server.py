@@ -808,7 +808,8 @@ def _with_heartbeat(call, ctx: Context | None, name: str):
     It covers the wait for `_ENGINE_LOCK` too, because `call` takes the lock.
     `report_progress` is a no-op when the client sent no progress token, so a
     client that did not ask gets nothing extra. The value is elapsed seconds,
-    which only increases, as the protocol requires.
+    which only increases, as the protocol requires. It is not rounded: to a
+    tenth of a second, two beats less than 0.1 s apart sent the same value.
 
     A Context with no request behind it (`mcp.call_tool` in-process) has no
     client to notify, so it gets no heartbeat: `report_progress` raises there.
@@ -833,7 +834,7 @@ def _with_heartbeat(call, ctx: Context | None, name: str):
         worker.join(HEARTBEAT_S)
         if not worker.is_alive():
             break
-        elapsed = round(time.monotonic() - start, 1)
+        elapsed = time.monotonic() - start
         try:
             anyio.from_thread.run(
                 ctx.report_progress,
