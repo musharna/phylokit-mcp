@@ -10,10 +10,10 @@ the cut at eight could move. And no test read a refusal raised under the
 default label, which is what names `simulate_alignment`'s `newick` argument,
 so the default could change.
 
-Each test here compares the whole tree or the whole message, and each refusal
-sits beside an input that is accepted, so a parser that refuses everything
-fails too. The last test drives the server through an MCP client, where the
-label is the name of the argument the caller set.
+Each test here compares a whole value (the tree, its tip names, a refusal's
+text), and each refusal sits beside an input that is accepted, so a parser that
+refuses everything fails too. The last test drives the server through an MCP
+client, where the label is the name of the argument the caller set.
 """
 
 from __future__ import annotations
@@ -47,9 +47,12 @@ def test_a_tree_is_returned_whole_once_its_surrounding_whitespace_is_stripped():
         "((a:0.1,b:0.2):0.3,(c:0.4,d:0.5):0.6,e:0.7);"
     )
     assert tree.get_tip_names() == ["a", "b", "c", "d", "e"]
-    # Labels come back as written. The Newick standard reads an unquoted '_'
-    # as a space, but the server keeps it: tip names become FASTA names, and a
-    # FASTA name ends at its first space.
+
+
+def test_an_underscore_in_a_tip_label_is_kept_not_read_as_a_space():
+    # The Newick standard reads an unquoted '_' as a space, but the server
+    # keeps it: tip names become FASTA names, and a FASTA name ends at its
+    # first space.
     tree = parse_newick("((Homo_sapiens,Pan_troglodytes),(c,d),e);")
     assert tree.get_tip_names() == ["Homo_sapiens", "Pan_troglodytes", "c", "d", "e"]
 
