@@ -15,7 +15,11 @@ from __future__ import annotations
 import pytest
 from cogent3 import make_tree
 
-from phylokit_mcp.splits import canonical_splits, format_split
+from phylokit_mcp.splits import (
+    canonical_splits,
+    format_split,
+    normalised_robinson_foulds,
+)
 
 
 def _splits(newick: str) -> set[frozenset[str]]:
@@ -87,3 +91,25 @@ def test_every_non_trivial_split_of_a_seven_taxon_tree_exactly():
 def test_format_split_is_the_sorted_names_joined_by_a_bar():
     assert format_split(frozenset({"gamma", "Alpha", "beta"})) == "Alpha|beta|gamma"
     assert format_split(frozenset({"x"})) == "x"
+
+
+# --- normalised_robinson_foulds ---------------------------------------------
+
+
+def test_normalised_rf_divides_the_difference_by_both_trees_split_counts():
+    ab, abc, de = frozenset("ab"), frozenset("abc"), frozenset("de")
+    # Sizes 3 and 1 with one split shared: RF 2 over 3 + 1 splits. The sizes
+    # differ so that neither their difference nor the RF stands in for the sum.
+    assert normalised_robinson_foulds({ab, abc, de}, {ab}) == 0.5
+    assert normalised_robinson_foulds({ab}, {ab, abc, de}) == 0.5
+    # No split in common: the maximum, 1.0.
+    assert normalised_robinson_foulds({ab, abc}, {de}) == 1.0
+    # Identical, and nothing to compare: 0.0 and None are different answers.
+    assert normalised_robinson_foulds({ab, de}, {ab, de}) == 0.0
+    assert normalised_robinson_foulds(set(), set()) is None
+
+
+def test_normalised_rf_against_a_tree_with_no_splits_is_one_not_none():
+    # One tree resolved, the other a star: the denominator is 1, not 0.
+    assert normalised_robinson_foulds({frozenset("cd")}, set()) == 1.0
+    assert normalised_robinson_foulds(set(), {frozenset("cd")}) == 1.0
