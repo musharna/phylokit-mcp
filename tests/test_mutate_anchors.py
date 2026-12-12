@@ -15,12 +15,25 @@ on file order).
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = (ROOT / "docs" / "mutate.sh").read_text()
+
+# Under mutmut, src/ is mutmut's rewritten copy: each function is kept once
+# as the original and once per mutant, so every anchor is there many times
+# and this test fails in the stats pass, which then stops the whole run
+# ("failed to collect stats"). The copy is not the source the script patches.
+# mutmut sets this variable for its stats pass and for every mutant.
+pytestmark = pytest.mark.skipif(
+    "MUTANT_UNDER_TEST" in os.environ,
+    reason="mutmut's src/ copy repeats every anchor once per mutant",
+)
 
 
 def _mutants(script: str) -> list[tuple[str, str, str]]:
