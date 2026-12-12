@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Reproduce the competitor benchmark table in benchmarks/competitors/README.md.
-#   bash benchmarks/competitors/run.sh            # full run (about 1 h on 4 CPUs)
+#   bash benchmarks/competitors/run.sh            # full run (34 min on a 4-CPU VM)
 #   bash benchmarks/competitors/run.sh --quick    # skip the 30-taxon task; README untouched
 # Extra arguments go to bench.py (--repeats N, --slow-cutoff S, --no-doc).
 set -euo pipefail
