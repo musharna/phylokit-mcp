@@ -2640,58 +2640,217 @@
   "perf_a_vs_b": {
    "expected_rf": 2,
    "expected_shared_rf": null,
-   "phylokit-mcp": {
-    "seconds": 0.007998497000244242,
-    "rf": 2,
-    "warned": false
-   },
-   "IQ-TREE 3 -rf": {
-    "seconds": 0.00561033599979055,
-    "rf": 4,
-    "warned": false
-   },
-   "RAxML-NG --rfdist": {
-    "seconds": 0.0038578260000576847,
-    "rf": 2,
-    "warned": false
+   "forms": {
+    "as written": {
+     "a": "((a,b),(c,(d,(e,(f,(g,h))))));",
+     "b": "((a,c),(b,(d,(e,(f,(h,g))))));",
+     "root_degrees": [
+      2,
+      2
+     ],
+     "expected_rooted_rf": 4,
+     "phylokit-mcp": {
+      "seconds": 0.5341486959999884,
+      "rf": 2,
+      "warned": false
+     },
+     "IQ-TREE 3 -rf": {
+      "seconds": 0.007092303000035827,
+      "rf": 4,
+      "warned": false
+     },
+     "RAxML-NG --rfdist": {
+      "seconds": 0.36364122499998075,
+      "rf": 2,
+      "warned": false
+     }
+    },
+    "both unrooted": {
+     "a": "(a,b,(c,(d,(e,(f,(g,h))))));",
+     "b": "(a,c,(b,(d,(e,(f,(h,g))))));",
+     "root_degrees": [
+      3,
+      3
+     ],
+     "expected_rooted_rf": null,
+     "phylokit-mcp": {
+      "seconds": 0.004538645000025099,
+      "rf": 2,
+      "warned": false
+     },
+     "IQ-TREE 3 -rf": {
+      "seconds": 0.007892841999989741,
+      "rf": 2,
+      "warned": false
+     },
+     "RAxML-NG --rfdist": {
+      "seconds": 0.005418310000038673,
+      "rf": 2,
+      "warned": false
+     }
+    }
    }
   },
   "rerooted_same": {
    "expected_rf": 0,
    "expected_shared_rf": null,
-   "phylokit-mcp": {
-    "seconds": 0.0033741029997145233,
-    "rf": 0,
-    "warned": false
-   },
-   "IQ-TREE 3 -rf": {
-    "seconds": 0.0056076979999488685,
-    "rf": 24,
-    "warned": false
-   },
-   "RAxML-NG --rfdist": {
-    "seconds": 0.003858061999835627,
-    "rf": 0,
-    "warned": false
+   "forms": {
+    "as written": {
+     "a": "(((A:0.05,B:0.05):0.05,(C:0.05,D:0.05):0.05):0.05,(E:0.05,F:0.05):0.05,G:0.1);",
+     "b": "(A:0.3,(B:0.1,((D:0.2,C:0.01):0.4,((F:0.1,E:0.1):0.2,G:0.5):0.1):0.3):0.1);",
+     "root_degrees": [
+      3,
+      2
+     ],
+     "expected_rooted_rf": null,
+     "phylokit-mcp": {
+      "seconds": 0.004137042000024849,
+      "rf": 0,
+      "warned": false
+     },
+     "IQ-TREE 3 -rf": {
+      "seconds": 0.005760516000009375,
+      "rf": 24,
+      "warned": false
+     },
+     "RAxML-NG --rfdist": {
+      "seconds": 0.004743152999992617,
+      "rf": 0,
+      "warned": false
+     }
+    },
+    "both unrooted": {
+     "a": "(((A:0.05,B:0.05):0.05,(C:0.05,D:0.05):0.05):0.05,(E:0.05,F:0.05):0.05,G:0.1);",
+     "b": "(A:0.4,B:0.1,((D:0.2,C:0.01):0.4,((F:0.1,E:0.1):0.2,G:0.5):0.1):0.3);",
+     "root_degrees": [
+      3,
+      3
+     ],
+     "expected_rooted_rf": null,
+     "phylokit-mcp": {
+      "seconds": 0.003493628000001081,
+      "rf": 0,
+      "warned": false
+     },
+     "IQ-TREE 3 -rf": {
+      "seconds": 0.0060609729999896444,
+      "rf": 0,
+      "warned": false
+     },
+     "RAxML-NG --rfdist": {
+      "seconds": 0.007355121000045983,
+      "rf": 0,
+      "warned": false
+     }
+    }
    }
   },
   "different_taxa": {
    "expected_rf": null,
    "expected_shared_rf": 2,
-   "phylokit-mcp": {
-    "seconds": 0.0030808329997853434,
-    "rf": 2,
-    "warned": true
-   },
-   "IQ-TREE 3 -rf": {
-    "seconds": 0.005181745999834675,
-    "rf": 4,
-    "warned": false
-   },
-   "RAxML-NG --rfdist": {
-    "seconds": 0.0036255420000088634,
-    "rf": null,
-    "error": "ERROR: Input tree #2 contains incompatible taxon name(s)! (exit 1)"
+   "forms": {
+    "as written": {
+     "a": "((a,b),(c,(d,(e,(f,(g,h))))));",
+     "b": "((a,c),(b,(d,(e,(f,(z,g))))));",
+     "root_degrees": [
+      2,
+      2
+     ],
+     "expected_rooted_rf": null,
+     "phylokit-mcp": {
+      "seconds": 0.013466648000019177,
+      "rf": 2,
+      "warned": true
+     },
+     "IQ-TREE 3 -rf": {
+      "seconds": 0.006476818999999523,
+      "rf": 4,
+      "warned": false
+     },
+     "RAxML-NG --rfdist": {
+      "seconds": 0.007191201000011915,
+      "rf": null,
+      "error": "ERROR: Input tree #2 contains incompatible taxon name(s)! (exit 1)"
+     }
+    },
+    "both unrooted": {
+     "a": "(a,b,(c,(d,(e,(f,(g,h))))));",
+     "b": "(a,c,(b,(d,(e,(f,(z,g))))));",
+     "root_degrees": [
+      3,
+      3
+     ],
+     "expected_rooted_rf": null,
+     "phylokit-mcp": {
+      "seconds": 0.004460918000006586,
+      "rf": 2,
+      "warned": true
+     },
+     "IQ-TREE 3 -rf": {
+      "seconds": 0.006843731999992997,
+      "rf": 2,
+      "warned": false
+     },
+     "RAxML-NG --rfdist": {
+      "seconds": 0.005168385999979819,
+      "rf": null,
+      "error": "ERROR: Input tree #2 contains incompatible taxon name(s)! (exit 1)"
+     }
+    }
+   }
+  },
+  "different_taxa_shifted": {
+   "expected_rf": null,
+   "expected_shared_rf": 0,
+   "forms": {
+    "as written": {
+     "a": "((a,b),(c,(d,(e,(f,(g,h))))));",
+     "b": "((z,c),(b,(d,(e,(f,(h,g))))));",
+     "root_degrees": [
+      2,
+      2
+     ],
+     "expected_rooted_rf": null,
+     "phylokit-mcp": {
+      "seconds": 0.004125357000020813,
+      "rf": 0,
+      "warned": true
+     },
+     "IQ-TREE 3 -rf": {
+      "seconds": 0.0071187300000019604,
+      "rf": 12,
+      "warned": false
+     },
+     "RAxML-NG --rfdist": {
+      "seconds": 0.004843128000004526,
+      "rf": null,
+      "error": "ERROR: Input tree #2 contains incompatible taxon name(s)! (exit 1)"
+     }
+    },
+    "both unrooted": {
+     "a": "(a,b,(c,(d,(e,(f,(g,h))))));",
+     "b": "(z,c,(b,(d,(e,(f,(h,g))))));",
+     "root_degrees": [
+      3,
+      3
+     ],
+     "expected_rooted_rf": null,
+     "phylokit-mcp": {
+      "seconds": 0.00414925399996946,
+      "rf": 0,
+      "warned": true
+     },
+     "IQ-TREE 3 -rf": {
+      "seconds": 0.0064725219999672845,
+      "rf": 10,
+      "warned": false
+     },
+     "RAxML-NG --rfdist": {
+      "seconds": 0.0049842159999684554,
+      "rf": null,
+      "error": "ERROR: Input tree #2 contains incompatible taxon name(s)! (exit 1)"
+     }
+    }
    }
   }
  },

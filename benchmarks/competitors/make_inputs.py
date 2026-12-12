@@ -283,31 +283,64 @@ def main() -> None:
     truth["ragged"] = {"file": "ragged7.fasta", "expected": "refuse"}
 
     # 6. Tree comparisons, RF counted by hand on unrooted splits.
+    #
+    # Every pair is run twice: as written, and with both trees written
+    # unrooted (a three-way root, the form IQ-TREE writes and expects). IQ-TREE
+    # reads a two-way root as a rooted tree (tree/mtree.cpp readTree, "assuming
+    # rooted tree if root node has two children") and then counts rooted
+    # clusters, so a pair written rooted has a second, rooted answer:
+    # ``expected_rooted_rf``, counted by hand below, for pairs where BOTH
+    # strings have a two-way root.
+    #
     # perf newick_a ((a,b),(c,(d,(e,(f,(g,h)))))) has splits ab, cdefgh(=ab),
     # defgh, efgh, fgh, gh -> {ab, defgh, efgh, fgh, gh}; newick_b swaps a/b's
     # partner for c: {ac, defgh, efgh, fgh, gh}. Symmetric difference {ab, ac}.
+    # Rooted clusters: a = {ab, cdefgh, defgh, efgh, fgh, gh}, b = {ac, bdefgh,
+    # defgh, efgh, fgh, gh}; symmetric difference {ab, cdefgh, ac, bdefgh} = 4.
     truth["compare"]["perf_a_vs_b"] = {
         "a": perf["newick_a"],
         "b": perf["newick_b"],
+        "a_unrooted": "(a,b,(c,(d,(e,(f,(g,h))))));",
+        "b_unrooted": "(a,c,(b,(d,(e,(f,(h,g))))));",
         "expected_rf": 2,
+        "expected_rooted_rf": 4,
     }
     # Same unrooted topology as TRUE_NEWICK, rooted elsewhere, children
     # rotated, different lengths: splits AB, CD, EF, ABCD(=EFG) in both.
+    # As written, a is unrooted and b has a two-way root: no rooted answer.
     truth["compare"]["rerooted_same"] = {
         "a": TRUE_NEWICK,
         "b": "(A:0.3,(B:0.1,((D:0.2,C:0.01):0.4,((F:0.1,E:0.1):0.2,G:0.5):0.1):0.3):0.1);",
+        "a_unrooted": TRUE_NEWICK,
+        "b_unrooted": "(A:0.4,B:0.1,((D:0.2,C:0.01):0.4,((F:0.1,E:0.1):0.2,G:0.5):0.1):0.3);",
         "expected_rf": 0,
     }
     # Taxon sets differ (h -> z in newick_b). There is no RF on the full set,
     # so a right answer is a refusal, or the RF on the 7 shared taxa WITH a
     # warning that the sets differ. Pruned to a..g: a = {ab, defg, efg, fg},
-    # b = {ac, defg, efg, fg}, so the shared-taxa RF is 2 (not 0, so a tool
-    # that ignores names cannot get it right by accident).
+    # b = {ac, defg, efg, fg}, so the shared-taxa RF is 2. A tool that matches
+    # taxa by sorted position also gets 2 here (z takes h's slot, both sort
+    # last), so this pair cannot separate the two; the next one can.
     truth["compare"]["different_taxa"] = {
         "a": perf["newick_a"],
         "b": perf["newick_b"].replace("h", "z"),
+        "a_unrooted": "(a,b,(c,(d,(e,(f,(g,h))))));",
+        "b_unrooted": "(a,c,(b,(d,(e,(f,(z,g))))));",
         "expected_rf": None,
         "expected_shared_rf": 2,
+    }
+    # Taxon sets differ (a -> z in newick_b): z sorts LAST, so matching taxa by
+    # sorted position shifts every taxon by one. Pruned to b..h, a becomes
+    # (b,(c,(d,(e,(f,(g,h)))))) and b becomes (c,(b,(d,(e,(f,(h,g)))))): both
+    # have the non-trivial splits {defgh, efgh, fgh, gh} (bc|defgh is one of
+    # them), so the shared-taxa RF is 0.
+    truth["compare"]["different_taxa_shifted"] = {
+        "a": perf["newick_a"],
+        "b": perf["newick_b"].replace("a", "z"),
+        "a_unrooted": "(a,b,(c,(d,(e,(f,(g,h))))));",
+        "b_unrooted": "(z,c,(b,(d,(e,(f,(h,g))))));",
+        "expected_rf": None,
+        "expected_shared_rf": 0,
     }
 
     # 7. Public data, fetched at run time; reference clades from the literature.

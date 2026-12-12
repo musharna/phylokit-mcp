@@ -51,18 +51,33 @@
   "perf_a_vs_b": {
    "a": "((a,b),(c,(d,(e,(f,(g,h))))));",
    "b": "((a,c),(b,(d,(e,(f,(h,g))))));",
-   "expected_rf": 2
+   "a_unrooted": "(a,b,(c,(d,(e,(f,(g,h))))));",
+   "b_unrooted": "(a,c,(b,(d,(e,(f,(h,g))))));",
+   "expected_rf": 2,
+   "expected_rooted_rf": 4
   },
   "rerooted_same": {
    "a": "(((A:0.05,B:0.05):0.05,(C:0.05,D:0.05):0.05):0.05,(E:0.05,F:0.05):0.05,G:0.1);",
    "b": "(A:0.3,(B:0.1,((D:0.2,C:0.01):0.4,((F:0.1,E:0.1):0.2,G:0.5):0.1):0.3):0.1);",
+   "a_unrooted": "(((A:0.05,B:0.05):0.05,(C:0.05,D:0.05):0.05):0.05,(E:0.05,F:0.05):0.05,G:0.1);",
+   "b_unrooted": "(A:0.4,B:0.1,((D:0.2,C:0.01):0.4,((F:0.1,E:0.1):0.2,G:0.5):0.1):0.3);",
    "expected_rf": 0
   },
   "different_taxa": {
    "a": "((a,b),(c,(d,(e,(f,(g,h))))));",
    "b": "((a,c),(b,(d,(e,(f,(z,g))))));",
+   "a_unrooted": "(a,b,(c,(d,(e,(f,(g,h))))));",
+   "b_unrooted": "(a,c,(b,(d,(e,(f,(z,g))))));",
    "expected_rf": null,
    "expected_shared_rf": 2
+  },
+  "different_taxa_shifted": {
+   "a": "((a,b),(c,(d,(e,(f,(g,h))))));",
+   "b": "((z,c),(b,(d,(e,(f,(h,g))))));",
+   "a_unrooted": "(a,b,(c,(d,(e,(f,(g,h))))));",
+   "b_unrooted": "(z,c,(b,(d,(e,(f,(h,g))))));",
+   "expected_rf": null,
+   "expected_shared_rf": 0
   }
  },
  "replicates": {

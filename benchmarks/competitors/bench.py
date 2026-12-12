@@ -162,9 +162,58 @@ def pruned(newick: str, keep: list[str]) -> str:
     return tree.as_string(schema="newick", suppress_rooting=True).strip()
 
 
+def root_degree(newick: str) -> int:
+    """Children of the root as written: 2 is a two-way (rooted) root."""
+    tree = dendropy.Tree.get(data=newick, schema="newick", preserve_underscores=True)
+    return len(tree.seed_node.child_nodes())
+
+
+def rooted_rf(a: str, b: str) -> int:
+    """RF on rooted clusters: every non-root internal node's leaf set."""
+
+    def clusters(newick: str) -> set[frozenset]:
+        tree = dendropy.Tree.get(
+            data=newick, schema="newick", preserve_underscores=True
+        )
+        n = len(tree.leaf_nodes())
+        out = set()
+        for node in tree.postorder_internal_node_iter():
+            if node is tree.seed_node:
+                continue
+            side = frozenset(lf.taxon.label for lf in node.leaf_iter())
+            if 2 <= len(side) <= n - 1:
+                out.add(side)
+        return out
+
+    return len(clusters(a) ^ clusters(b))
+
+
 def scorer_selftest(truth: dict) -> None:
-    """The scorer must reproduce the hand counts and refuse mismatched taxa."""
+    """The scorer must reproduce the hand counts and refuse mismatched taxa.
+
+    It also checks the inputs of the comparison task itself: each unrooted
+    form is unrooted (a root of three or more) and has the same splits as the
+    string it rewrites, and a hand-counted rooted RF holds for pairs whose
+    strings both have a two-way root.
+    """
     for name, case in truth["compare"].items():
+        for side in ("a", "b"):
+            written, unrooted = case[side], case[f"{side}_unrooted"]
+            own = tip_names(written)
+            if root_degree(unrooted) < 3:
+                raise SystemExit(f"scorer self-test: {name} {side}_unrooted is rooted")
+            if splits(written, own) != splits(unrooted, own):
+                raise SystemExit(
+                    f"scorer self-test: {name} {side}_unrooted is not {side} unrooted"
+                )
+        if "expected_rooted_rf" in case:
+            if root_degree(case["a"]) != 2 or root_degree(case["b"]) != 2:
+                raise SystemExit(f"scorer self-test: {name} is not written rooted")
+            got = rooted_rf(case["a"], case["b"])
+            if got != case["expected_rooted_rf"]:
+                raise SystemExit(
+                    f"scorer self-test: {name} rooted RF {got} != {case['expected_rooted_rf']}"
+                )
         taxa = tip_names(case["a"])
         if case["expected_rf"] is None:
             try:
@@ -793,20 +842,7 @@ async def run(args: argparse.Namespace) -> dict:
                 results["models"][task][arm] = first
 
         # 4. Tree comparison against hand-counted RF.
-        results["compare"] = {}
-        for task, case in truth["compare"].items():
-            results["compare"][task] = {
-                "expected_rf": case["expected_rf"],
-                "expected_shared_rf": case.get("expected_shared_rf"),
-            }
-            for arm, fn in (
-                ("phylokit-mcp", arms.phylokit_compare),
-                ("IQ-TREE 3 -rf", arms.iqtree_compare),
-                ("RAxML-NG --rfdist", arms.raxml_compare),
-            ):
-                out = fn(case["a"], case["b"])
-                out = await out if asyncio.iscoroutine(out) else out
-                results["compare"][task][arm] = out
+        results["compare"] = await run_compare(arms, truth)
 
         # 5. Alignment against the true alignment, and homology queries.
         al = truth["alignment"]
@@ -851,6 +887,93 @@ async def run(args: argparse.Namespace) -> dict:
         # 6. Documented features we did not exercise: does the flag exist in --help?
         results["help_flags"] = help_flags()
     return results
+
+
+COMPARE_ARMS = ("phylokit-mcp", "IQ-TREE 3 -rf", "RAxML-NG --rfdist")
+FORMS = {"as written": ("a", "b"), "both unrooted": ("a_unrooted", "b_unrooted")}
+
+
+async def run_compare(arms: Arms, truth: dict) -> dict:
+    """Every pair, as written and with both trees written unrooted."""
+    out: dict[str, Any] = {}
+    for task, case in truth["compare"].items():
+        out[task] = {
+            "expected_rf": case["expected_rf"],
+            "expected_shared_rf": case.get("expected_shared_rf"),
+            "forms": {},
+        }
+        for form, (ka, kb) in FORMS.items():
+            a, b = case[ka], case[kb]
+            degrees = (root_degree(a), root_degree(b))
+            row: dict[str, Any] = {
+                "a": a,
+                "b": b,
+                "root_degrees": degrees,
+                # Only a pair whose strings BOTH have a two-way root has a
+                # rooted answer; truth.json gives it only for the written form.
+                "expected_rooted_rf": case.get("expected_rooted_rf")
+                if form == "as written"
+                else None,
+            }
+            for arm, fn in zip(
+                COMPARE_ARMS,
+                (arms.phylokit_compare, arms.iqtree_compare, arms.raxml_compare),
+                strict=True,
+            ):
+                res = fn(a, b)
+                row[arm] = await res if asyncio.iscoroutine(res) else res
+            out[task]["forms"][form] = row
+    return out
+
+
+def compare_cell(o: dict, r: dict, row: dict) -> str:
+    """Label one tool's answer from the evidence, not from the bare number.
+
+    "wrong" is kept for answers no reading of the input makes right: a number
+    for a same-taxa pair that is neither the unrooted RF nor (when both strings
+    have a two-way root, which IQ-TREE documents in its source as "rooted") the
+    rooted-cluster RF; and, for different taxa, anything but a refusal or the
+    shared-taxa RF with a warning.
+    """
+    exp, shared = r["expected_rf"], r.get("expected_shared_rf")
+    rooted_exp = row.get("expected_rooted_rf")
+    mixed = sorted(d == 2 for d in row["root_degrees"]) == [False, True]
+    if o.get("rf") is None:
+        return "refused" if exp is None else f"error: {o.get('error')} **(wrong)**"
+    rfv = o["rf"]
+    if exp is None:
+        note = "with a warning" if o.get("warned") else "no warning"
+        ok = rfv == shared and o.get("warned")
+        return f"{rfv}, {note}" + ("" if ok else " **(wrong)**")
+    if rfv == exp:
+        return str(rfv)
+    if rooted_exp is not None and rfv == rooted_exp:
+        return f"{rfv} (rooted count; both strings have a two-way root)"
+    if mixed:
+        return f"{rfv} **(wrong: one string rooted, one not)**"
+    return f"{rfv} **(wrong)**"
+
+
+async def compare_only(args: argparse.Namespace) -> dict:
+    """Re-run section 4 alone and splice it into the existing results.json."""
+    truth = json.loads((INPUTS / "truth.json").read_text())
+    check_inputs(truth)
+    scorer_selftest(truth)
+    res = json.loads(RESULTS.read_text())
+    path = os.pathsep.join([str(CONDA_BIN), os.environ.get("PATH", "")])
+    env = dict(os.environ, PATH=path, OMP_NUM_THREADS="1")
+    params = StdioServerParameters(
+        command="uv",
+        args=["run", "--frozen", "--project", str(ROOT), "phylokit-mcp"],
+        env=env,
+        cwd=str(ROOT),
+    )
+    async with contextlib.AsyncExitStack() as stack:
+        pk = Mcp(stack, params)
+        await pk.start()
+        work = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="bench_")))
+        res["compare"] = await run_compare(Arms(pk, pk, work), truth)
+    return res
 
 
 def _phylokit_version(caps: Any) -> str:
@@ -1101,29 +1224,33 @@ def report(res: dict) -> str:
     out.append("### 4. Tree comparison against a hand-counted RF distance")
     out.append("")
     out.append(
-        "| Pair | Known answer | phylokit-mcp | IQ-TREE 3 -rf | RAxML-NG --rfdist |"
+        "Each pair is run as written and again with both trees written unrooted "
+        "(a three-way root, the form IQ-TREE writes). IQ-TREE reads a two-way root "
+        "as a rooted tree and then counts rooted clusters; where both strings have "
+        "a two-way root that count is labelled, not called wrong."
     )
-    out.append("|---|---|---|---|---|")
+    out.append("")
+    out.append(
+        "| Pair | Trees | Known answer | phylokit-mcp | IQ-TREE 3 -rf | RAxML-NG --rfdist |"
+    )
+    out.append("|---|---|---|---|---|---|")
     for task, r in res["compare"].items():
         exp, shared = r["expected_rf"], r.get("expected_shared_rf")
-        cells = []
-        for arm in ("phylokit-mcp", "IQ-TREE 3 -rf", "RAxML-NG --rfdist"):
-            o = r[arm]
-            if o.get("rf") is None:
-                cells.append("refused" if exp is None else f"error: {o.get('error')}")
-            elif exp is None:
-                ok = o["rf"] == shared and o.get("warned")
-                note = "with a warning" if o.get("warned") else "no warning"
-                cells.append(f"{o['rf']}, {note}" + ("" if ok else " **(wrong)**"))
-            else:
-                ok = o["rf"] == exp
-                cells.append(f"{o['rf']}" + ("" if ok else " **(wrong)**"))
-        known = (
-            f"RF {exp}"
-            if exp is not None
-            else f"refuse, or RF {shared} on the shared taxa with a warning"
-        )
-        out.append(f"| {task} | {known} | " + " | ".join(cells) + " |")
+        for form, row in r["forms"].items():
+            known = (
+                f"RF {exp}"
+                if exp is not None
+                else f"refuse, or RF {shared} on the shared taxa with a warning"
+            )
+            if row.get("expected_rooted_rf") is not None:
+                known += f" (rooted count: {row['expected_rooted_rf']})"
+            degrees = "/".join(str(d) for d in row["root_degrees"])
+            cells = [compare_cell(row[arm], r, row) for arm in COMPARE_ARMS]
+            out.append(
+                f"| {task} | {form} (root degree {degrees}) | {known} | "
+                + " | ".join(cells)
+                + " |"
+            )
     out.append("")
     out.append(
         "### 5. Multiple alignment against the true alignment (8 sequences, 77 gap columns)"
@@ -1196,8 +1323,13 @@ def main() -> None:
     ap.add_argument("--slow-cutoff", type=float, default=60.0)
     ap.add_argument("--quick", action="store_true", help="skip the 30-taxon task")
     ap.add_argument("--no-doc", action="store_true", help="do not rewrite README.md")
+    ap.add_argument(
+        "--only-compare",
+        action="store_true",
+        help="re-run only the tree-comparison section into the existing results.json",
+    )
     args = ap.parse_args()
-    res = asyncio.run(run(args))
+    res = asyncio.run(compare_only(args) if args.only_compare else run(args))
     RESULTS.write_text(json.dumps(res, indent=1, default=str) + "\n")
     table = report(res)
     print(table)

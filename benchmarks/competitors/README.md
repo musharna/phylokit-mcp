@@ -51,14 +51,26 @@ Tool against tool, task by task, from the tables under [Results](#results):
   15 s, including its 20 starting-tree searches. UFBoot2 took 8.5 s
   (phylokit-mcp) and 8.2 s (IQ-TREE). FastTree took under a second
   throughout.
-- **Tree comparison: phylokit-mcp and RAxML-NG got all three right; IQ-TREE
-  3.1.4's `-rf` got none.** IQ-TREE returned 4 for a pair whose unrooted RF
-  is 2: it counted rooted clusters, because the input strings have a
-  two-way root. It returned 24 for one topology written two ways, one
-  string rooted and one not (7 taxa allow at most 8). It returned 4, with
-  no warning, for two trees with different taxa. RAxML-NG refused that pair;
-  phylokit-mcp computed RF 2 on the shared taxa and warned that the sets
-  differ.
+- **Tree comparison: phylokit-mcp and RAxML-NG were right on all 8 rows.
+  IQ-TREE 3.1.4's `-rf` was right on both same-taxa pairs written unrooted,
+  gave a rooted count on the pair written rooted, and was wrong on the
+  mixed-rooting row and on all 4 different-taxa rows.** Each pair was run as
+  written and again with both trees written unrooted, the form IQ-TREE
+  writes. Details for IQ-TREE:
+  - With the trees unrooted it gave the hand-counted RF (2 and 0).
+  - Written with a two-way root, it gave 4 where the unrooted RF is 2. Its
+    source reads a two-way root as a rooted tree, and 4 is the
+    rooted-cluster count, so that row is labelled, not called wrong.
+  - It gave 24 when one string was rooted and the other not, a mix its
+    source explicitly accepts. 24 is not an RF distance under either
+    convention: 7 taxa allow at most 8 unrooted and 10 rooted.
+  - Given different taxon sets it neither refused nor warned. It matches
+    taxa by sorted position, so on a pair whose shared-taxa RF is 0 it
+    returned 10 (unrooted) and 12 (as written).
+
+  RAxML-NG refused every different-taxa pair. phylokit-mcp computed the
+  shared-taxa RF and warned that the sets differ. See
+  [IQ-TREE `-rf`: what its docs and source say](#iq-tree--rf-what-its-docs-and-source-say).
 - **Model selection: same answer as IQ-TREE's ModelFinder** on both sets
   (phylokit-mcp scores a smaller candidate list: 136 and 104 models against
   200 and 232). Neither RAxML-NG, FastTree nor biopython-mcp selects
@@ -233,11 +245,18 @@ Rule: `hky10_3000` (simulated HKY+F) is right if the best model has unequal base
 
 ### 4. Tree comparison against a hand-counted RF distance
 
-| Pair | Known answer | phylokit-mcp | IQ-TREE 3 -rf | RAxML-NG --rfdist |
-|---|---|---|---|---|
-| perf_a_vs_b | RF 2 | 2 | 4 **(wrong)** | 2 |
-| rerooted_same | RF 0 | 0 | 24 **(wrong)** | 0 |
-| different_taxa | refuse, or RF 2 on the shared taxa with a warning | 2, with a warning | 4, no warning **(wrong)** | refused |
+Each pair is run as written and again with both trees written unrooted (a three-way root, the form IQ-TREE writes). IQ-TREE reads a two-way root as a rooted tree and then counts rooted clusters; where both strings have a two-way root that count is labelled, not called wrong.
+
+| Pair | Trees | Known answer | phylokit-mcp | IQ-TREE 3 -rf | RAxML-NG --rfdist |
+|---|---|---|---|---|---|
+| perf_a_vs_b | as written (root degree 2/2) | RF 2 (rooted count: 4) | 2 | 4 (rooted count; both strings have a two-way root) | 2 |
+| perf_a_vs_b | both unrooted (root degree 3/3) | RF 2 | 2 | 2 | 2 |
+| rerooted_same | as written (root degree 3/2) | RF 0 | 0 | 24 **(wrong: one string rooted, one not)** | 0 |
+| rerooted_same | both unrooted (root degree 3/3) | RF 0 | 0 | 0 | 0 |
+| different_taxa | as written (root degree 2/2) | refuse, or RF 2 on the shared taxa with a warning | 2, with a warning | 4, no warning **(wrong)** | refused |
+| different_taxa | both unrooted (root degree 3/3) | refuse, or RF 2 on the shared taxa with a warning | 2, with a warning | 2, no warning **(wrong)** | refused |
+| different_taxa_shifted | as written (root degree 2/2) | refuse, or RF 0 on the shared taxa with a warning | 0, with a warning | 12, no warning **(wrong)** | refused |
+| different_taxa_shifted | both unrooted (root degree 3/3) | refuse, or RF 0 on the shared taxa with a warning | 0, with a warning | 10, no warning **(wrong)** | refused |
 
 ### 5. Multiple alignment against the true alignment (8 sequences, 77 gap columns)
 
@@ -284,9 +303,45 @@ MCP start-up to initialized: phylokit-mcp 0.80 s (through `uv run`), biopython-m
   process start-up on every call. For the sub-second tools that favours
   phylokit-mcp slightly.
 - phylokit-mcp runs IQ-TREE 3.1.2 (inside piqtree 0.8.3); the command line
-  is IQ-TREE 3.1.4. The `-rf` behaviour above is 3.1.4's and was not checked
-  on other versions.
+  is IQ-TREE 3.1.4. The `-rf` results were measured on the 3.1.4 binary
+  only; the source read to explain them is 2.0.7's (see below).
 - We wrote phylokit-mcp and this benchmark. An outside re-run is welcome.
+
+## IQ-TREE `-rf`: what its docs and source say
+
+The labels in section 4 come from this. "Wrong" is kept for answers that no
+documented or coded reading of the input makes right.
+
+- **Docs.** The [Command Reference](https://iqtree.github.io/doc/Command-Reference#computing-robinson-foulds-distance)
+  says `-rf` computes "all pairwise RF distances between two tree sets",
+  with the example usage `iqtree -rf tree_set1 tree_set2`, the form run here.
+  It says nothing about rooted input. The Tutorial says IQ-TREE "produces an
+  **unrooted tree**". `iqtree3 -h` (3.1.4) does not list `-rf`. The site
+  itself is not reachable from this environment; the page was read from its
+  source, `doc/Command-Reference.md` in the `iqtree/iqtree.github.io`
+  repository.
+- **Source.** The 3.1.4 source archive was refused here, so this is IQ-TREE
+  2.0.7, from Ubuntu's `iqtree_2.0.7+dfsg.orig.tar.xz` (sha256
+  `95a3a9c3…cbdb86`). The 3.1.4 binary behaved as this code predicts on
+  every row; the 3.1.4 source itself was not read.
+  - `tree/mtree.cpp`, `MTree::readTree`, says "2018-01-05: assuming rooted
+    tree if root node has two children" and adds a `__root__` leaf. So
+    splits of a tree written with a two-way root are rooted clusters. This
+    is designed behaviour: the `perf_a_vs_b` 4.
+  - `tree/mtreeset.cpp` keeps the check that refused a set mixing rooted
+    and unrooted trees commented out, under "it's OK to have rooed and
+    unrooted trees in the set". A rooted tree then has one leaf more than
+    an unrooted one, so no split can match. RF is then the count of every
+    edge of both trees, trivial ones included: 11 + 13 = 24 for 7 taxa. The mix is accepted by
+    design, but the number it returns is not an RF distance: the
+    `rerooted_same` row.
+  - In `tree/mtreeset.cpp`, taxon IDs are assigned from each tree's sorted
+    names, and the names are compared only within one tree set. The `-rf`
+    path in `main/main.cpp` (`computeRFDist`) reads the `-t` and `-rf`
+    sets separately and never compares their taxa. In `different_taxa`,
+    `z` takes `h`'s slot, so the number happens to match the shared-taxa
+    RF (2). In `different_taxa_shifted`, `z` sorts last and every taxon
+    shifts, which gives 10 or 12 where the shared-taxa RF is 0.
 
 ## Follow-up: the two wrong clades at 0.70
 
