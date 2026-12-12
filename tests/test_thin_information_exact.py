@@ -5,12 +5,12 @@ The nightly (#51) left five of its mutants alive. Its callers reach it through
 the tools, whose tests pin the advisory whole but never at a boundary: no
 alignment sat at exactly 10 informative sites per taxon, where the original
 is silent and a `>` fires, and no bootstrap result had its weakest clade
-exactly on the support line, at zero, or absent, which are the three places
-where `(min_support or 0.0) >= supported_at` decides the outcome.
+exactly on the support line or at zero, the places where
+`(min_support or 0.0) >= supported_at` decides the outcome.
 
 Every alignment is measured by `summarise`, and every result summarised by
 `_summarise`, the builders the tools use, so `min_support` is the minimum of
-the clades given, or `None` when there are none.
+the clades given.
 """
 
 from __future__ import annotations
@@ -85,15 +85,20 @@ def test_ten_informative_sites_per_taxon_is_enough_and_one_fewer_is_thin():
 def test_with_a_result_it_explains_an_unsupported_clade_and_is_silent_otherwise():
     """With a bootstrap result the advisory fires only if some clade is below
     the method's line. On a thin alignment: the weakest clade exactly on 0.70
-    or above it is silence; just below it, at zero, or no clade at all (no
-    `min_support`) is the advisory with the explaining tail."""
+    or above it is silence; just below it, or at zero (falsy, so `or 0.0`
+    must not replace it with anything larger), is the advisory with the
+    explaining tail.
+
+    A result with no clade at all (`min_support` None) also fires, saying
+    "at least one clade is unsupported" when there is none. No tool can
+    build that result, since IQ-TREE returns a binary tree, so it is left
+    unpinned rather than pinned as right."""
     thin = _stats(3, constant=7)
     assert thin_information(thin, _result([1.0, 0.7])) is None
     assert thin_information(thin, _result([1.0, 1.0])) is None
     fired = _advisory(3, "0.6", 10, EXPLAINED)
     assert thin_information(thin, _result([1.0, 0.69])) == fired
     assert thin_information(thin, _result([1.0, 0.0])) == fired
-    assert thin_information(thin, _result([])) == fired
 
 
 def test_the_line_is_the_results_own_not_the_nonparametric_one():
