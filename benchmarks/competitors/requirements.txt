@@ -1,0 +1,9 @@
+# Benchmark-only Python dependencies (benchmarks/competitors). Not part of the
+# package and not in uv.lock: setup.sh installs them into .bench/venv.
+biopython-mcp==0.1.8
+dendropy==5.1.3
+# What biopython-mcp 0.1.8 resolved to on 2026-12-12; pinned so its server
+# runs the same code on a re-run.
+biopython==1.88
+fastmcp==4.2.9
+mcp==2.3.0

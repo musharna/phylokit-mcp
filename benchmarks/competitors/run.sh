@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Reproduce the competitor benchmark table in benchmarks/competitors/README.md.
+#   bash benchmarks/competitors/run.sh            # full run (about 1 h on 4 CPUs)
+#   bash benchmarks/competitors/run.sh --quick    # skip the 30-taxon task; README untouched
+# Extra arguments go to bench.py (--repeats N, --slow-cutoff S, --no-doc).
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+bash "$here/setup.sh"
+cd "$here/../.."
+uv sync --frozen -q
+"$here/.bench/venv/bin/python" "$here/bench.py" "$@"

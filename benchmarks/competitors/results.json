@@ -1,0 +1,1069 @@
+{
+ "settings": {
+  "model": "GTR+G",
+  "seed": 1,
+  "nonparametric_replicates": 100,
+  "ufboot_replicates": 1000,
+  "repeats": 1,
+  "slow_cutoff_s": 60.0,
+  "thresholds": {
+   "phylokit-mcp bootstrap": 0.7,
+   "phylokit-mcp UFBoot2": 0.95,
+   "IQ-TREE 3 bootstrap": 0.7,
+   "IQ-TREE 3 UFBoot2": 0.95,
+   "RAxML-NG bootstrap": 0.7,
+   "FastTree SH-like": 0.9,
+   "biopython-mcp NJ": null
+  },
+  "host": "x86_64 4 CPUs, Linux 6.18.44-fc-v1607",
+  "python": "3.12.3"
+ },
+ "versions": {
+  "phylokit-mcp": "? at 95d3194 (IQ-TREE ? via piqtree)",
+  "biopython-mcp": "0.1.8 (biopython 1.88)",
+  "IQ-TREE 3": "3.1.4",
+  "RAxML-NG": "2.0.4",
+  "FastTree": "2.2.0",
+  "MAFFT (used by phylokit-mcp)": "v7.526",
+  "DendroPy (scorer)": "5.1.3"
+ },
+ "trees": {
+  "sim7_300": {
+   "phylokit-mcp bootstrap": {
+    "seconds": [
+     17.318624616999955
+    ],
+    "error": null,
+    "score": {
+     "rf": 0,
+     "n_true": 4,
+     "true_found": 4,
+     "false_in_tree": 0,
+     "true_supported": 4,
+     "false_supported": 0,
+     "min_true_support": 1.0,
+     "max_false_support": null,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 0,
+      "n_true": 4,
+      "true_found": 4,
+      "false_in_tree": 0,
+      "true_supported": 4,
+      "false_supported": 0,
+      "min_true_support": 1.0,
+      "max_false_support": null,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "(A:0.0438370096,B:0.0911908718,((C:0.0416267057,D:0.0557995813)1.00:0.04495175699,((E:0.0391422933,F:0.0533209452)1.00:0.05622682175,G:0.0684835534)1.00:0.03632274801)1.00:0.04720004246);",
+    "extra": {
+     "fraction_resolved": 1.0,
+     "conflicting_clades": 0,
+     "warnings": []
+    }
+   },
+   "phylokit-mcp UFBoot2": {
+    "seconds": [
+     0.505673437999917
+    ],
+    "error": null,
+    "score": {
+     "rf": 0,
+     "n_true": 4,
+     "true_found": 4,
+     "false_in_tree": 0,
+     "true_supported": 4,
+     "false_supported": 0,
+     "min_true_support": 0.98,
+     "max_false_support": null,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 0,
+      "n_true": 4,
+      "true_found": 4,
+      "false_in_tree": 0,
+      "true_supported": 4,
+      "false_supported": 0,
+      "min_true_support": 0.98,
+      "max_false_support": null,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "(A:0.0438370096,B:0.0911908718,((C:0.0416267057,D:0.0557995813)0.99:0.04495175699,((E:0.0391422933,F:0.0533209452)1.00:0.05622682175,G:0.0684835534)0.98:0.03632274801)0.99:0.04720004246);",
+    "extra": {
+     "fraction_resolved": 1.0,
+     "conflicting_clades": 0,
+     "warnings": []
+    }
+   },
+   "IQ-TREE 3 bootstrap": {
+    "seconds": [
+     15.044358100999943
+    ],
+    "error": null,
+    "score": {
+     "rf": 0,
+     "n_true": 4,
+     "true_found": 4,
+     "false_in_tree": 0,
+     "true_supported": 4,
+     "false_supported": 0,
+     "min_true_support": 0.99,
+     "max_false_support": null,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 0,
+      "n_true": 4,
+      "true_found": 4,
+      "false_in_tree": 0,
+      "true_supported": 4,
+      "false_supported": 0,
+      "min_true_support": 0.99,
+      "max_false_support": null,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "(A:0.0438370096,B:0.0911908718,((C:0.0416267057,D:0.0557995813)100:0.0449517570,((E:0.0391422933,F:0.0533209452)100:0.0562268218,G:0.0684835534)100:0.0363227480)99:0.0472000425);",
+    "extra": null
+   },
+   "IQ-TREE 3 UFBoot2": {
+    "seconds": [
+     0.34499795300007463
+    ],
+    "error": null,
+    "score": {
+     "rf": 0,
+     "n_true": 4,
+     "true_found": 4,
+     "false_in_tree": 0,
+     "true_supported": 4,
+     "false_supported": 0,
+     "min_true_support": 0.98,
+     "max_false_support": null,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 0,
+      "n_true": 4,
+      "true_found": 4,
+      "false_in_tree": 0,
+      "true_supported": 4,
+      "false_supported": 0,
+      "min_true_support": 0.98,
+      "max_false_support": null,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "(A:0.0438370096,B:0.0911908718,((C:0.0416267057,D:0.0557995813)99:0.0449517570,((E:0.0391422933,F:0.0533209452)100:0.0562268218,G:0.0684835534)98:0.0363227480)99:0.0472000425);",
+    "extra": null
+   },
+   "RAxML-NG bootstrap": {
+    "seconds": [
+     1.307651465000049
+    ],
+    "error": null,
+    "score": {
+     "rf": 0,
+     "n_true": 4,
+     "true_found": 4,
+     "false_in_tree": 0,
+     "true_supported": 4,
+     "false_supported": 0,
+     "min_true_support": 0.99,
+     "max_false_support": null,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 0,
+      "n_true": 4,
+      "true_found": 4,
+      "false_in_tree": 0,
+      "true_supported": 4,
+      "false_supported": 0,
+      "min_true_support": 0.99,
+      "max_false_support": null,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "((D:0.055650,C:0.041467)100:0.044882,(G:0.068484,(F:0.053169,E:0.039282)100:0.056032)100:0.036005,(A:0.044071,B:0.090676)99:0.047031);",
+    "extra": null
+   },
+   "FastTree SH-like": {
+    "seconds": [
+     0.030736200999967878
+    ],
+    "error": null,
+    "score": {
+     "rf": 0,
+     "n_true": 4,
+     "true_found": 4,
+     "false_in_tree": 0,
+     "true_supported": 4,
+     "false_supported": 0,
+     "min_true_support": 0.961,
+     "max_false_support": null,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 0,
+      "n_true": 4,
+      "true_found": 4,
+      "false_in_tree": 0,
+      "true_supported": 4,
+      "false_supported": 0,
+      "min_true_support": 0.961,
+      "max_false_support": null,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "((C:0.041794648,D:0.057475177)0.982:0.046288756,(A:0.043740211,B:0.094150835)0.988:0.048400710,(G:0.069581218,(E:0.039759440,F:0.054123636)0.996:0.058023159)0.961:0.037527816);",
+    "extra": null
+   },
+   "biopython-mcp NJ": {
+    "seconds": [
+     0.009205941000004714
+    ],
+    "error": null,
+    "score": {
+     "rf": 0,
+     "n_true": 4,
+     "true_found": 4,
+     "false_in_tree": 0,
+     "true_supported": null,
+     "false_supported": null,
+     "min_true_support": null,
+     "max_false_support": null,
+     "has_support": false
+    },
+    "scores_all_runs": [
+     {
+      "rf": 0,
+      "n_true": 4,
+      "true_found": 4,
+      "false_in_tree": 0,
+      "true_supported": null,
+      "false_supported": null,
+      "min_true_support": null,
+      "max_false_support": null,
+      "has_support": false
+     }
+    ],
+    "newick_first_run": "(((A:0.045833333,B:0.0775)Inner3:0.032916667,(D:0.051041667,C:0.038958333)Inner2:0.037083333)Inner4:0.026666667,(F:0.046333333,E:0.040333333)Inner1:0.046666667,G:0.065)Inner5:0;",
+    "extra": null
+   }
+  },
+  "sim7_60": {
+   "phylokit-mcp bootstrap": {
+    "seconds": [
+     12.330931347000046
+    ],
+    "error": null,
+    "score": {
+     "rf": 2,
+     "n_true": 4,
+     "true_found": 3,
+     "false_in_tree": 1,
+     "true_supported": 3,
+     "false_supported": 0,
+     "min_true_support": 0.81,
+     "max_false_support": 0.42,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 2,
+      "n_true": 4,
+      "true_found": 3,
+      "false_in_tree": 1,
+      "true_supported": 3,
+      "false_supported": 0,
+      "min_true_support": 0.81,
+      "max_false_support": 0.42,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "(A:0.0253272982,B:0.0288298346,(((C:0.0545517033,D:0.0329261907)0.89:0.07379097037,G:0.0720232287)0.42:1e-06,(E:0.0534562273,F:0.0894862482)0.81:0.03411501881)1.00:0.1069267374);",
+    "extra": {
+     "fraction_resolved": 0.75,
+     "conflicting_clades": 0,
+     "warnings": [
+      "thin_information",
+      "unsupported_clades"
+     ]
+    }
+   },
+   "phylokit-mcp UFBoot2": {
+    "seconds": [
+     0.42631178600004205
+    ],
+    "error": null,
+    "score": {
+     "rf": 2,
+     "n_true": 4,
+     "true_found": 3,
+     "false_in_tree": 1,
+     "true_supported": 1,
+     "false_supported": 0,
+     "min_true_support": 0.8,
+     "max_false_support": 0.26,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 2,
+      "n_true": 4,
+      "true_found": 3,
+      "false_in_tree": 1,
+      "true_supported": 1,
+      "false_supported": 0,
+      "min_true_support": 0.8,
+      "max_false_support": 0.26,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "(A:0.0253273463,B:0.028829817,(((C:0.0545516459,D:0.0329262063)0.93:0.07379090514,G:0.0720231998)0.26:1e-06,(E:0.0534562079,F:0.0894862675)0.80:0.03411508775)0.99:0.1069266702);",
+    "extra": {
+     "fraction_resolved": 0.25,
+     "conflicting_clades": 0,
+     "warnings": [
+      "thin_information",
+      "poorly_resolved",
+      "unsupported_clades"
+     ]
+    }
+   },
+   "IQ-TREE 3 bootstrap": {
+    "seconds": [
+     10.363766940999994
+    ],
+    "error": null,
+    "score": {
+     "rf": 2,
+     "n_true": 4,
+     "true_found": 3,
+     "false_in_tree": 1,
+     "true_supported": 3,
+     "false_supported": 0,
+     "min_true_support": 0.79,
+     "max_false_support": 0.4,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 2,
+      "n_true": 4,
+      "true_found": 3,
+      "false_in_tree": 1,
+      "true_supported": 3,
+      "false_supported": 0,
+      "min_true_support": 0.79,
+      "max_false_support": 0.4,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "(A:0.0253272982,B:0.0288298346,(((C:0.0545517033,D:0.0329261907)89:0.0737909704,G:0.0720232287)40:0.0000010000,(E:0.0534562273,F:0.0894862482)79:0.0341150188)98:0.1069267374);",
+    "extra": null
+   },
+   "IQ-TREE 3 UFBoot2": {
+    "seconds": [
+     0.3149941540000327
+    ],
+    "error": null,
+    "score": {
+     "rf": 2,
+     "n_true": 4,
+     "true_found": 3,
+     "false_in_tree": 1,
+     "true_supported": 1,
+     "false_supported": 0,
+     "min_true_support": 0.81,
+     "max_false_support": 0.29,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 2,
+      "n_true": 4,
+      "true_found": 3,
+      "false_in_tree": 1,
+      "true_supported": 1,
+      "false_supported": 0,
+      "min_true_support": 0.81,
+      "max_false_support": 0.29,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "(A:0.0253272943,B:0.0288298384,(((C:0.0545517033,D:0.0329261907)92:0.0737909713,G:0.0720232294)29:0.0000010000,(E:0.0534562277,F:0.0894862482)81:0.0341150183)99:0.1069267474);",
+    "extra": null
+   },
+   "RAxML-NG bootstrap": {
+    "seconds": [
+     0.7171704169999202
+    ],
+    "error": null,
+    "score": {
+     "rf": 2,
+     "n_true": 4,
+     "true_found": 3,
+     "false_in_tree": 1,
+     "true_supported": 3,
+     "false_supported": 0,
+     "min_true_support": 0.83,
+     "max_false_support": 0.28,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 2,
+      "n_true": 4,
+      "true_found": 3,
+      "false_in_tree": 1,
+      "true_supported": 3,
+      "false_supported": 0,
+      "min_true_support": 0.83,
+      "max_false_support": 0.28,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "((G:0.071904,((F:0.089369,E:0.053353)83:0.034062,(B:0.028670,A:0.025441)100:0.106806)28:0.000001)94:0.073641,D:0.032904,C:0.054397);",
+    "extra": null
+   },
+   "FastTree SH-like": {
+    "seconds": [
+     0.00946172499993736
+    ],
+    "error": null,
+    "score": {
+     "rf": 2,
+     "n_true": 4,
+     "true_found": 3,
+     "false_in_tree": 1,
+     "true_supported": 2,
+     "false_supported": 0,
+     "min_true_support": 0.826,
+     "max_false_support": 0.238,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "rf": 2,
+      "n_true": 4,
+      "true_found": 3,
+      "false_in_tree": 1,
+      "true_supported": 2,
+      "false_supported": 0,
+      "min_true_support": 0.826,
+      "max_false_support": 0.238,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "((A:0.024813799,B:0.029971782)0.984:0.108749800,(E:0.054173226,F:0.091015992)0.826:0.034102971,(G:0.073396807,(C:0.056706700,D:0.031742635)0.951:0.076154610)0.238:0.000000005);",
+    "extra": null
+   },
+   "biopython-mcp NJ": {
+    "seconds": [
+     0.005585408000001735
+    ],
+    "error": null,
+    "score": {
+     "rf": 0,
+     "n_true": 4,
+     "true_found": 4,
+     "false_in_tree": 0,
+     "true_supported": null,
+     "false_supported": null,
+     "min_true_support": null,
+     "max_false_support": null,
+     "has_support": false
+    },
+    "scores_all_runs": [
+     {
+      "rf": 0,
+      "n_true": 4,
+      "true_found": 4,
+      "false_in_tree": 0,
+      "true_supported": null,
+      "false_supported": null,
+      "min_true_support": null,
+      "max_false_support": null,
+      "has_support": false
+     }
+    ],
+    "newick_first_run": "(((A:0.021666667,B:0.028333333)Inner1:0.076041667,(D:0.027083333,C:0.05625)Inner2:0.057291667)Inner4:0.003125,(F:0.084722222,E:0.048611111)Inner3:0.023958333,G:0.076041667)Inner5:0;",
+    "extra": null
+   }
+  },
+  "primates": {
+   "phylokit-mcp bootstrap": {
+    "seconds": [
+     105.58149127399997
+    ],
+    "error": null,
+    "score": {
+     "n_reference": 8,
+     "reference_found": 8,
+     "missing": [],
+     "reference_supported": 8,
+     "conflicting_in_tree": 0,
+     "conflicting_supported": 0,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "n_reference": 8,
+      "reference_found": 8,
+      "missing": [],
+      "reference_supported": 8,
+      "conflicting_in_tree": 0,
+      "conflicting_supported": 0,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "('Tarsius_syrichta':0.4799195628,'Lemur_catta':0.3294958049,(((((('Homo_sapiens':0.048480996,Pan:0.0590351752)0.90:0.02400526624,Gorilla:0.0585799283)1.00:0.07456783136,Pongo:0.1332453305)0.98:0.04475700071,Hylobates:0.165293438)1.00:0.1096524783,((('Macaca_fuscus':0.0160959019,'Macaca_mulatta':0.0224015013)0.97:0.03392735026,'Macaca_fascicularis':0.055301585)0.94:0.04267356331,'Macaca_sylvanus':0.0707698826)1.00:0.2367025097)0.95:0.1052855134,'Saimiri_sciureus':0.4355010171)1.00:0.250872074);",
+    "extra": {
+     "fraction_resolved": 1.0,
+     "conflicting_clades": 0,
+     "warnings": []
+    }
+   },
+   "phylokit-mcp UFBoot2": {
+    "seconds": [
+     1.7545779029999267
+    ],
+    "error": null,
+    "score": {
+     "n_reference": 8,
+     "reference_found": 8,
+     "missing": [],
+     "reference_supported": 5,
+     "conflicting_in_tree": 0,
+     "conflicting_supported": 0,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "n_reference": 8,
+      "reference_found": 8,
+      "missing": [],
+      "reference_supported": 5,
+      "conflicting_in_tree": 0,
+      "conflicting_supported": 0,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "('Tarsius_syrichta':0.4791508288,'Lemur_catta':0.3288725982,(((((('Homo_sapiens':0.0484938457,Pan:0.0590254218)0.93:0.02401052367,Gorilla:0.0585395933)1.00:0.07451574235,Pongo:0.1332286772)0.92:0.04467165696,Hylobates:0.1653101352)1.00:0.10957648,((('Macaca_fuscus':0.0160994451,'Macaca_mulatta':0.0223986981)0.98:0.03391776337,'Macaca_fascicularis':0.055310707)0.93:0.04266111552,'Macaca_sylvanus':0.0707355173)1.00:0.2364026342)0.95:0.1051033672,'Saimiri_sciureus':0.4349087108)1.00:0.2505195513);",
+    "extra": {
+     "fraction_resolved": 0.667,
+     "conflicting_clades": 0,
+     "warnings": [
+      "poorly_resolved",
+      "unsupported_clades"
+     ]
+    }
+   },
+   "IQ-TREE 3 bootstrap": {
+    "seconds": [
+     96.44856533200004
+    ],
+    "error": null,
+    "score": {
+     "n_reference": 8,
+     "reference_found": 8,
+     "missing": [],
+     "reference_supported": 8,
+     "conflicting_in_tree": 0,
+     "conflicting_supported": 0,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "n_reference": 8,
+      "reference_found": 8,
+      "missing": [],
+      "reference_supported": 8,
+      "conflicting_in_tree": 0,
+      "conflicting_supported": 0,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "(Tarsius_syrichta:0.4792795930,Lemur_catta:0.3289768923,((((((Homo_sapiens:0.0484924120,Pan:0.0590393425)89:0.0240087131,Gorilla:0.0585514166)100:0.0745231060,Pongo:0.1332626252)95:0.0446627752,Hylobates:0.1653591855)100:0.1096069227,(((Macaca_fuscus:0.0160986893,Macaca_mulatta:0.0223999730)95:0.0339206339,Macaca_fascicularis:0.0553113360)90:0.0426746702,Macaca_sylvanus:0.0707245304)100:0.2364551909)97:0.1050981155,Saimiri_sciureus:0.4350584161)100:0.2505819924);",
+    "extra": null
+   },
+   "IQ-TREE 3 UFBoot2": {
+    "seconds": [
+     1.6088845930000844
+    ],
+    "error": null,
+    "score": {
+     "n_reference": 8,
+     "reference_found": 8,
+     "missing": [],
+     "reference_supported": 6,
+     "conflicting_in_tree": 0,
+     "conflicting_supported": 0,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "n_reference": 8,
+      "reference_found": 8,
+      "missing": [],
+      "reference_supported": 6,
+      "conflicting_in_tree": 0,
+      "conflicting_supported": 0,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "(Tarsius_syrichta:0.4792372529,Lemur_catta:0.3289386494,((((((Homo_sapiens:0.0484943060,Pan:0.0590302347)90:0.0240288923,Gorilla:0.0585378890)100:0.0745221826,Pongo:0.1332536102)95:0.0446662523,Hylobates:0.1653444412)99:0.1095960466,(((Macaca_fuscus:0.0160993821,Macaca_mulatta:0.0223996351)96:0.0339197476,Macaca_fascicularis:0.0553127033)93:0.0426715107,Macaca_sylvanus:0.0707275658)100:0.2364381132)95:0.1051038653,Saimiri_sciureus:0.4350043713)100:0.2505609571);",
+    "extra": null
+   },
+   "RAxML-NG bootstrap": {
+    "seconds": [
+     15.471180587999925
+    ],
+    "error": null,
+    "score": {
+     "n_reference": 8,
+     "reference_found": 8,
+     "missing": [],
+     "reference_supported": 8,
+     "conflicting_in_tree": 0,
+     "conflicting_supported": 0,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "n_reference": 8,
+      "reference_found": 8,
+      "missing": [],
+      "reference_supported": 8,
+      "conflicting_in_tree": 0,
+      "conflicting_supported": 0,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "((Macaca_sylvanus:0.074203,(Macaca_fascicularis:0.056378,(Macaca_mulatta:0.022222,Macaca_fuscus:0.015948)96:0.034715)95:0.046563)100:0.297011,(Saimiri_sciureus:0.524025,(Tarsius_syrichta:0.595211,Lemur_catta:0.408314)100:0.322238)99:0.134708,(Hylobates:0.187194,(Pongo:0.156271,((Pan:0.061441,Homo_sapiens:0.049915)92:0.028068,Gorilla:0.059395)100:0.087754)96:0.059423)99:0.142405);",
+    "extra": null
+   },
+   "FastTree SH-like": {
+    "seconds": [
+     0.1727404769999339
+    ],
+    "error": null,
+    "score": {
+     "n_reference": 8,
+     "reference_found": 8,
+     "missing": [],
+     "reference_supported": 8,
+     "conflicting_in_tree": 0,
+     "conflicting_supported": 0,
+     "has_support": true
+    },
+    "scores_all_runs": [
+     {
+      "n_reference": 8,
+      "reference_found": 8,
+      "missing": [],
+      "reference_supported": 8,
+      "conflicting_in_tree": 0,
+      "conflicting_supported": 0,
+      "has_support": true
+     }
+    ],
+    "newick_first_run": "(Homo_sapiens:0.058560978,Pan:0.074748576,(Gorilla:0.075230812,(Pongo:0.134668663,(Hylobates:0.162584666,((Macaca_sylvanus:0.081564578,(Macaca_fascicularis:0.067671617,(Macaca_fuscus:0.021365577,Macaca_mulatta:0.029819046)0.987:0.042276097)0.981:0.049416767)1.000:0.185806114,(Saimiri_sciureus:0.301300647,(Tarsius_syrichta:0.308254236,Lemur_catta:0.223977654)0.999:0.158492001)0.980:0.077832089)0.994:0.087773116)0.965:0.041683878)1.000:0.078498553)0.925:0.026863711);",
+    "extra": null
+   },
+   "biopython-mcp NJ": {
+    "seconds": [
+     0.009952534999911222
+    ],
+    "error": null,
+    "score": {
+     "n_reference": 8,
+     "reference_found": 8,
+     "missing": [],
+     "reference_supported": null,
+     "conflicting_in_tree": 0,
+     "conflicting_supported": null,
+     "has_support": false
+    },
+    "scores_all_runs": [
+     {
+      "n_reference": 8,
+      "reference_found": 8,
+      "missing": [],
+      "reference_supported": null,
+      "conflicting_in_tree": 0,
+      "conflicting_supported": null,
+      "has_support": false
+     }
+    ],
+    "newick_first_run": "((Pongo:0.083489931,(Hylobates:0.090539741,((Macaca_sylvanus:0.059716036,(Macaca_fascicularis:0.049368968,(Macaca_mulatta:0.018819599,Macaca_fuscus:0.016815145)Inner1:0.020786934)Inner2:0.018234967)Inner3:0.064748051,(Saimiri_sciureus:0.13939542,(Tarsius_syrichta:0.13595689,Lemur_catta:0.11905425)Inner4:0.041005475)Inner5:0.017866091)Inner6:0.02732635)Inner7:0.012730837)Inner8:0.030745406,(Pan:0.047101197,Homo_sapiens:0.041985663)Inner9:0.0080734967,Gorilla:0.052060134)Inner10:0;",
+    "extra": null
+   }
+  }
+ },
+ "models": {
+  "hky10_3000": {
+   "phylokit-mcp": {
+    "seconds": [
+     1.6539021830001275
+    ],
+    "best": "HKY+F+G4",
+    "ranking": {
+     "HKY+F+G4": 0.0,
+     "TPM3u+F+G4": 0.684,
+     "TN+F+G4": 0.942,
+     "HKY+F+I": 1.022,
+     "TPM2u+F+G4": 1.264,
+     "TIM3+F+G4": 1.62,
+     "TPM3u+F+I": 1.705,
+     "TN+F+I": 1.99,
+     "K3Pu+F+G4": 2.001,
+     "TIM2+F+G4": 2.2,
+     "TPM2u+F+I": 2.28,
+     "HKY+F+R2": 2.285,
+     "TIM3+F+I": 2.676,
+     "TIM+F+G4": 2.942,
+     "K3Pu+F+I": 3.021
+    },
+    "n_models": 136,
+    "score": {
+     "rule": "best model has unequal base frequencies (+F) and a ts/tv split (not JC/F81)",
+     "right": true,
+     "generating_delta": null
+    }
+   },
+   "IQ-TREE 3 ModelFinder": {
+    "seconds": [
+     2.954592648000016
+    ],
+    "best": "HKY+F+G4",
+    "ranking": {
+     "HKY+F+G4": 0.0,
+     "TPM3u+F+G4": 0.684,
+     "TN+F+G4": 0.942,
+     "HKY+F+I": 1.021,
+     "TPM2u+F+G4": 1.264,
+     "TIM3+F+G4": 1.62,
+     "TPM3u+F+I": 1.705,
+     "TN+F+I": 1.99,
+     "K3Pu+F+G4": 2.001,
+     "TIM2+F+G4": 2.2,
+     "HKY+F+R2": 2.285,
+     "TPM2u+F+I": 2.289,
+     "TIM3+F+I": 2.676,
+     "TIM+F+G4": 2.942,
+     "K3Pu+F+I": 3.021
+    },
+    "n_models": 200,
+    "score": {
+     "rule": "best model has unequal base frequencies (+F) and a ts/tv split (not JC/F81)",
+     "right": true,
+     "generating_delta": null
+    }
+   }
+  },
+  "sim7_300": {
+   "phylokit-mcp": {
+    "seconds": [
+     0.13195228299991868
+    ],
+    "best": "TPM2u",
+    "ranking": {
+     "TPM2u": 0.0,
+     "TPM2": 0.0,
+     "F81": 0.715,
+     "JC": 0.715,
+     "TIM2": 0.813,
+     "TIM2e": 0.813,
+     "TPM2u+G4": 1.998,
+     "TPM2+G4": 1.998,
+     "TPM2u+I": 2.0,
+     "TPM2+I": 2.0,
+     "HKY": 2.471,
+     "K2P": 2.471,
+     "F81+G4": 2.662,
+     "JC+G4": 2.662,
+     "F81+I": 2.71
+    },
+    "n_models": 104,
+    "score": {
+     "rule": "JC within 2 AIC units of the best model",
+     "right": true,
+     "generating_delta": 0.715
+    }
+   },
+   "IQ-TREE 3 ModelFinder": {
+    "seconds": [
+     0.2838827359998959
+    ],
+    "best": "TPM2u",
+    "ranking": {
+     "TPM2u": 0.0,
+     "TPM2": 0.0,
+     "F81": 0.715,
+     "JC": 0.715,
+     "TIM2": 0.813,
+     "TIM2e": 0.813,
+     "TPM2u+G4": 1.997,
+     "TPM2+G4": 1.997,
+     "TPM2u+I": 2.0,
+     "TPM2+I": 2.0,
+     "K2P": 2.471,
+     "HKY": 2.471,
+     "F81+G4": 2.661,
+     "JC+G4": 2.661,
+     "F81+I": 2.71
+    },
+    "n_models": 232,
+    "score": {
+     "rule": "JC within 2 AIC units of the best model",
+     "right": true,
+     "generating_delta": 0.715
+    }
+   }
+  }
+ },
+ "startup_s": {
+  "phylokit-mcp": 0.8894257790000211,
+  "biopython-mcp": 2.805482847999997
+ },
+ "mcp_tools": {
+  "phylokit-mcp": [
+   "align_sequences",
+   "capabilities",
+   "compare_trees",
+   "infer_tree",
+   "map_positions",
+   "select_substitution_model",
+   "simulate_alignment"
+  ],
+  "biopython-mcp": [
+   "build_phylogenetic_tree",
+   "calculate_alignment_score",
+   "calculate_distance_matrix",
+   "calculate_gc_content",
+   "calculate_structure_stats",
+   "clear_entrez_cache",
+   "clinvar_variant_lookup",
+   "draw_tree",
+   "entrez_fetch",
+   "entrez_info",
+   "entrez_link",
+   "entrez_search",
+   "entrez_summary",
+   "fetch_genbank",
+   "fetch_pdb_structure",
+   "fetch_sequence_by_id",
+   "fetch_uniprot",
+   "find_active_site",
+   "find_motif",
+   "gene_info_fetch",
+   "get_doi_url",
+   "get_pmc_url",
+   "multiple_sequence_alignment",
+   "pairwise_align",
+   "pubmed_fetch",
+   "pubmed_review",
+   "pubmed_search",
+   "reverse_complement",
+   "search_pubmed",
+   "transcribe_dna",
+   "translate_sequence",
+   "variant_literature_link"
+  ]
+ },
+ "ragged": {
+  "phylokit-mcp": {
+   "refused": true,
+   "message": "Error executing tool infer_tree: Sequences are not all the same length, so this is not an alignment. Lengths present \u2014 55 sites: C; 60 sites: A, B, D, E. If they are unaligned, run align_sequences first; the tree tools will not guess an alignment."
+  },
+  "IQ-TREE": {
+   "refused": true,
+   "message": "ERROR: Sequence C contains not enough characters (55) (exit 2)"
+  },
+  "RAxML-NG": {
+   "refused": true,
+   "message": "ERROR: Error loading MSA: FASTA file does not contain equal size sequences (exit 1)"
+  },
+  "FastTree": {
+   "refused": true,
+   "message": "This sequence may be truncated, or another sequence may be too long. (exit 1)"
+  },
+  "biopython-mcp": {
+   "refused": true,
+   "message": "{'success': False, 'error': 'Sequences must all be the same length', 'method': 'nj'}"
+  }
+ },
+ "compare": {
+  "perf_a_vs_b": {
+   "expected_rf": 2,
+   "expected_shared_rf": null,
+   "phylokit-mcp": {
+    "seconds": 0.008283019999907992,
+    "rf": 2,
+    "warned": false
+   },
+   "IQ-TREE 3 -rf": {
+    "seconds": 0.006029373000046689,
+    "rf": 4,
+    "warned": false
+   },
+   "RAxML-NG --rfdist": {
+    "seconds": 0.004037926000137304,
+    "rf": 2,
+    "warned": false
+   }
+  },
+  "rerooted_same": {
+   "expected_rf": 0,
+   "expected_shared_rf": null,
+   "phylokit-mcp": {
+    "seconds": 0.003280327999846122,
+    "rf": 0,
+    "warned": false
+   },
+   "IQ-TREE 3 -rf": {
+    "seconds": 0.006298345999994126,
+    "rf": 24,
+    "warned": false
+   },
+   "RAxML-NG --rfdist": {
+    "seconds": 0.003687610000042696,
+    "rf": 0,
+    "warned": false
+   }
+  },
+  "different_taxa": {
+   "expected_rf": null,
+   "expected_shared_rf": 2,
+   "phylokit-mcp": {
+    "seconds": 0.0033054830000764923,
+    "rf": 2,
+    "warned": true
+   },
+   "IQ-TREE 3 -rf": {
+    "seconds": 0.005330590000085067,
+    "rf": 4,
+    "warned": false
+   },
+   "RAxML-NG --rfdist": {
+    "seconds": 0.003972163000071305,
+    "rf": null,
+    "error": "ERROR: Input tree #2 contains incompatible taxon name(s)! (exit 1)"
+   }
+  }
+ },
+ "alignment": {
+  "phylokit-mcp": {
+   "seconds": 0.27900906500008205,
+   "sp_recall": 0.9676,
+   "sp_precision": 0.9661,
+   "tc": 0.8,
+   "n_columns": 320,
+   "n_true_columns": 320
+  },
+  "biopython-mcp": {
+   "seconds": 0.0069507750001776,
+   "reported_success": true,
+   "returned_alignment": false,
+   "message": "Multiple sequence alignment would be performed here",
+   "note": "This requires external alignment tools to be installed"
+  }
+ },
+ "map_positions": {
+  "phylokit-mcp": [
+   {
+    "sequence": "t02",
+    "position": 61,
+    "target": "t05",
+    "expected_position": 59,
+    "column": 61,
+    "got": 59,
+    "right": true,
+    "seconds": 0.25205497899992224
+   },
+   {
+    "sequence": "t01",
+    "position": 75,
+    "target": "t07",
+    "expected_position": 75,
+    "column": 75,
+    "got": 75,
+    "right": true,
+    "seconds": 0.25523636900015845
+   },
+   {
+    "sequence": "t08",
+    "position": 82,
+    "target": "t03",
+    "expected_position": 78,
+    "column": 82,
+    "got": 78,
+    "right": true,
+    "seconds": 0.24522417599996515
+   },
+   {
+    "sequence": "t04",
+    "position": 85,
+    "target": "t02",
+    "expected_position": 85,
+    "column": 85,
+    "got": 85,
+    "right": true,
+    "seconds": 0.2515106759999526
+   },
+   {
+    "sequence": "t08",
+    "position": 149,
+    "target": "t05",
+    "expected_position": 150,
+    "column": 155,
+    "got": 150,
+    "right": true,
+    "seconds": 0.2654102349999903
+   },
+   {
+    "sequence": "t08",
+    "position": 217,
+    "target": "t04",
+    "expected_position": 217,
+    "column": 223,
+    "got": 217,
+    "right": true,
+    "seconds": 0.2536084180001126
+   }
+  ]
+ },
+ "help_flags": {
+  "IQ-TREE 3": {
+   "partition models": true,
+   "SH-aLRT support": true,
+   "multithreading": true,
+   "ancestral states": true,
+   "dating": true,
+   "sequence simulation": true
+  },
+  "RAxML-NG": {
+   "partition models": true,
+   "multithreading": true,
+   "ancestral states": true,
+   "transfer bootstrap": true
+  },
+  "FastTree": {
+   "multithreading": false,
+   "protein": true
+  }
+ }
+}
