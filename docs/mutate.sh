@@ -96,7 +96,7 @@ run_mutant "8 model ranking returns winner only (no runners-up)" \
 
 run_mutant "9 unsupported-clade advisory never fires" \
 	"$SRC/diagnostics.py" \
-	"weak = [c.as_dict() for c in result.clades if c.support < WEAK_SUPPORT]" \
+	"weak = [c.as_dict() for c in result.clades if c.support < line]" \
 	"weak = []" \
 	"tests/test_support.py"
 
@@ -114,7 +114,7 @@ run_mutant "11 a single sequence is sent to MAFFT (which exits 0 on it)" \
 
 run_mutant "12 alphabet check off in align_sequences" \
 	"$SRC/msa.py" \
-	"bad = present - alphabet" \
+	"bad = unrecognised_characters(present, moltype)" \
 	"bad = set()" \
 	"tests/test_align.py"
 
