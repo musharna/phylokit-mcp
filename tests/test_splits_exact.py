@@ -15,7 +15,7 @@ from __future__ import annotations
 import pytest
 from cogent3 import make_tree
 
-from phylokit_mcp.splits import canonical_splits
+from phylokit_mcp.splits import canonical_splits, format_split
 
 
 def _splits(newick: str) -> set[frozenset[str]]:
@@ -79,3 +79,11 @@ def test_every_non_trivial_split_of_a_seven_taxon_tree_exactly():
         frozenset({"D", "E", "F", "G"}),
         frozenset({"C", "D", "E", "F", "G"}),
     }
+
+
+# --- format_split -----------------------------------------------------------
+
+
+def test_format_split_is_the_sorted_names_joined_by_a_bar():
+    assert format_split(frozenset({"gamma", "Alpha", "beta"})) == "Alpha|beta|gamma"
+    assert format_split(frozenset({"x"})) == "x"
