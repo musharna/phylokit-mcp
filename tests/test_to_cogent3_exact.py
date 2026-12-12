@@ -53,13 +53,15 @@ def test_characters_cogent3_rejects_become_a_refusal_naming_the_first_eight():
         f"'P'] ({_cogent3_says(bad, 'dna')})."
     )
     assert isinstance(exc.value.__cause__, AlphabetError)
-    # The same rows are a protein alignment except for `*`, `J`, `O` and `Z`...
+    # The same rows are a protein alignment except for `*`, `J` and `O` (`Z`,
+    # Glu or Gln, is a protein ambiguity code cogent3 accepts)...
     with pytest.raises(AlignmentError) as exc:
         to_cogent3(bad, "protein")
     assert str(exc.value) == (
         "Unrecognised characters for protein: ['*', 'J', 'O'] "
         f"({_cogent3_says(bad, 'protein')})."
     )
-    # ...and without them they are accepted.
-    clean = {k: v.translate(str.maketrans("*JOZ", "AAAA")) for k, v in bad.items()}
+    # ...and without those three, `Z` kept, they are accepted.
+    clean = {k: v.translate(str.maketrans("*JO", "AAA")) for k, v in bad.items()}
+    assert "Z" in clean["a"]
     assert to_cogent3(clean, "protein").to_dict() == clean
