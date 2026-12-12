@@ -82,3 +82,18 @@ def test_engine_version_is_piqtrees_and_unknown_when_the_engine_has_none(
     assert engine.engine_version() == "unknown"
     monkeypatch.setattr(engine, "piqtree", _Versioned)
     assert engine.engine_version() == "(0, 9)"
+
+
+def test_iqtree_version_is_the_compiled_builds_and_unknown_when_absent(monkeypatch):
+    """The real engine reports the IQ-TREE build in piqtree's compiled
+    extension (3.x), not piqtree's own version; one that reports none is
+    "unknown"; a non-string is converted with `str`."""
+    expected = importlib.import_module("_piqtree").__iqtree_version__
+    assert engine.iqtree_version() == expected
+    assert expected.split(".")[0] == "3"
+    assert engine.iqtree_version() != engine.engine_version()
+
+    monkeypatch.setattr(engine, "piqtree", _Unversioned)
+    assert engine.iqtree_version() == "unknown"
+    monkeypatch.setattr(engine, "piqtree", _Versioned)
+    assert engine.iqtree_version() == "3.2"
