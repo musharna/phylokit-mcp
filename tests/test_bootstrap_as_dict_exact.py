@@ -104,3 +104,27 @@ def test_a_result_with_no_clade_is_reported_with_no_minimum():
     )
     assert one.as_dict()["min_support"] == 0.988
     assert one.as_dict()["fraction_resolved"] == 1.0
+
+
+def test_fraction_resolved_counts_the_supported_line_not_the_strong_one():
+    """`fraction_resolved` is a property, which mutmut does not mutate, so it
+    is pinned by hand. Of 1.0, 5/7 and 2/7 under the nonparametric lines, two
+    clear 0.70 and one clears 0.95: the fraction is 2/3, not the strong
+    clades' 1/3. Under UFBoot2's single 0.95 line the same clades give 1/3.
+    With no clade the fraction is 0.0, not a division by zero."""
+    clades = [
+        CladeSupport(["a", "b"], 1.0, True),
+        CladeSupport(["a", "b", "c"], 5 / 7, True),
+        CladeSupport(["d", "e"], 2 / 7, True),
+    ]
+    nonparametric = _summarise(clades, [], 100, 1, NONPARAMETRIC, 0.70, 0.95)
+    assert (nonparametric.n_supported, nonparametric.n_strongly_supported) == (2, 1)
+    assert nonparametric.fraction_resolved == 2 / 3
+    assert nonparametric.as_dict()["fraction_resolved"] == 0.667
+
+    ufboot = _summarise(clades, [], 1000, 1, UFBOOT, 0.95, 0.95)
+    assert ufboot.fraction_resolved == 1 / 3
+
+    empty = _summarise([], [], 100, 1, NONPARAMETRIC, 0.70, 0.95)
+    assert empty.fraction_resolved == 0.0
+    assert type(empty.fraction_resolved) is float
