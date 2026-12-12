@@ -45,9 +45,14 @@ def test_the_default_seed_is_1_and_the_declared_moltype_reaches_the_engine(
     explicit = build_ml_tree(DNA, "K2P", seed=7, moltype="dna")
     protein = build_ml_tree(PROTEIN, "LG", seed=3, moltype="protein")
     assert calls == [
-        ("dna", tuple(DNA), "JC", {"rand_seed": 1}),
-        ("dna", tuple(DNA), "K2P", {"rand_seed": 7}),
-        ("protein", tuple(PROTEIN), "LG", {"rand_seed": 3}),
+        ("dna", tuple(DNA), "JC", {"rand_seed": 1, "other_options": "-st DNA"}),
+        ("dna", tuple(DNA), "K2P", {"rand_seed": 7, "other_options": "-st DNA"}),
+        (
+            "protein",
+            tuple(PROTEIN),
+            "LG",
+            {"rand_seed": 3, "other_options": "-st AA"},
+        ),
     ]
     for tree, rows in ((default, DNA), (explicit, DNA), (protein, PROTEIN)):
         assert set(tree.get_tip_names()) == set(rows)
