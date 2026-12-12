@@ -19,6 +19,7 @@ from phylokit_mcp.splits import (
     canonical_splits,
     format_split,
     normalised_robinson_foulds,
+    splits_to_newick,
 )
 
 
@@ -113,3 +114,55 @@ def test_normalised_rf_against_a_tree_with_no_splits_is_one_not_none():
     # One tree resolved, the other a star: the denominator is 1, not 0.
     assert normalised_robinson_foulds({frozenset("cd")}, set()) == 1.0
     assert normalised_robinson_foulds(set(), {frozenset("cd")}) == 1.0
+
+
+# --- splits_to_newick -------------------------------------------------------
+
+
+def test_splits_to_newick_writes_one_fixed_text_for_each_split_set():
+    """The text, not just the topology: the server returns it to be copied.
+
+    Siblings are written in the order of their names, then loose tips by name,
+    whatever the order the splits were given in or their sizes.
+    """
+    assert splits_to_newick("abcd", set()) == "(a,b,c,d);"
+    assert splits_to_newick("abcd", {frozenset("cd")}) == "((c,d),a,b);"
+    # A larger sibling whose name sorts after a smaller one.
+    assert (
+        splits_to_newick("abcdef", {frozenset("def"), frozenset("bc")})
+        == "((b,c),(d,e,f),a);"
+    )
+    # A split nested in another, beside one that is not.
+    assert (
+        splits_to_newick(
+            "abcdefg", {frozenset("bc"), frozenset("ef"), frozenset("bcd")}
+        )
+        == "(((b,c),d),(e,f),a,g);"
+    )
+    # Three levels deep, and the result reads back as the same splits.
+    nested = {frozenset("ef"), frozenset("def"), frozenset("cdef")}
+    text = splits_to_newick("abcdef", nested)
+    assert text == "((((e,f),d),c),a,b);"
+    assert _splits(text) == nested
+
+
+def test_splits_to_newick_refuses_two_incompatible_splits_whole():
+    # Positive control first: compatible splits of the same sizes are accepted.
+    assert (
+        splits_to_newick("abcdef", {frozenset("bc"), frozenset("de")})
+        == "((b,c),(d,e),a,f);"
+    )
+    with pytest.raises(ValueError) as overlap:
+        splits_to_newick("abcdef", {frozenset("bc"), frozenset("cd")})
+    assert str(overlap.value) == (
+        "splits b|c and c|d are not compatible: no single tree contains both."
+    )
+    # The clash need not be between neighbours in size order: b|c|d is checked
+    # against d|e across b|c, which sorts between them and clashes with neither.
+    with pytest.raises(ValueError) as apart:
+        splits_to_newick(
+            "abcdefg", {frozenset("bcd"), frozenset("bc"), frozenset("de")}
+        )
+    assert str(apart.value) == (
+        "splits b|c|d and d|e are not compatible: no single tree contains both."
+    )
