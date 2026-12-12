@@ -1,0 +1,221 @@
+{
+ "files": {
+  "sim7_300.fasta": "a5fc366b1bb28f9b7f1741d678be213008d0722389193a049e9dc96f3fb3cc9e",
+  "sim7_60.fasta": "f46ec6080cdb1192c96c7de9955add5143732f27638780712f93c470c3278a5c",
+  "sim7_60_s101.fasta": "3239a022304c40c0bd8066456df009645bce0d6f7d37fc978f630250a6ef801e",
+  "sim7_60_s102.fasta": "1320451d14b19a63a2ac51a91c63ab37d7929bd446657664aa007cbaa7dc30cc",
+  "sim7_60_s103.fasta": "2aad8aac2a7815792ffe41578180ffb28b48dfcd7ab7352de8afaaabcc597e47",
+  "sim7_60_s104.fasta": "c572cc4cb06a1063477cc262cd11e225e852f452b48768e048784320a86e5b22",
+  "sim7_60_s105.fasta": "67a5c2513fd860bf9017c497526f7458b7c76c36a090cc87cf918e3c64055138",
+  "sim7_60_s106.fasta": "5bcfd04a5ddace901c65cccb7e5ee2ae83e57898642e6c06c5c952888ee278d8",
+  "sim7_60_s107.fasta": "49a686cca7573e4e711c66e741deff6d0a867beab1a0fda73f2c4686d3feecc4",
+  "sim7_60_s108.fasta": "a5261488e038875974454c1d4ea676a6a1cbbc24097c9154f037805dd60c4570",
+  "sim7_60_s109.fasta": "6e4decfdaf1e345d0d20c0fa5aff87c12af6420bb2ccdf1779c3633b5d05444f",
+  "sim7_60_s110.fasta": "ebb7031c926a3120b811ccc2e6a3ef430d2a5b089c2f93b90c9906304cb85206",
+  "sim30_1000.fasta": "faf6fc6384fbfb2586970d9a8ad7f7695a5efbe37e823985180c1a1cbe93c279",
+  "hky10_3000.fasta": "b19ffe07f827ce4df81622a1e669614c96f3e3325840eb2305620ad097ecf3e5",
+  "indel8_unaligned.fasta": "3a891ca36d38df920259d48c036ab0f9307e799b046c83e428c99f748a6230e4",
+  "indel8_true_alignment.fasta": "b4e28eb761108b11a7cf7511b9f03852737db67923852392f2a4c7e4c1d92a52",
+  "ragged7.fasta": "c976323493f33ed493c16f282eb6cc890dc1d399e653598c53629a9ac6df4db0"
+ },
+ "trees": {
+  "sim7_300": {
+   "file": "sim7_300.fasta",
+   "true_newick": "(((A:0.05,B:0.05):0.05,(C:0.05,D:0.05):0.05):0.05,(E:0.05,F:0.05):0.05,G:0.1);",
+   "source": "tests/conftest.py fixture: JC, 300 sites, seed 42"
+  },
+  "sim7_60": {
+   "file": "sim7_60.fasta",
+   "true_newick": "(((A:0.05,B:0.05):0.05,(C:0.05,D:0.05):0.05):0.05,(E:0.05,F:0.05):0.05,G:0.1);",
+   "source": "tests/conftest.py fixture: JC, 60 sites, seed 42"
+  },
+  "sim30_1000": {
+   "file": "sim30_1000.fasta",
+   "true_newick": "((t08:0.0768,(t20:0.0454,(t07:0.0814,(t14:0.0543,(t24:0.0076,t23:0.0689):0.0177):0.0130):0.0833):0.0098):0.0042,((((t16:0.0279,t04:0.1738):0.0214,(((t30:0.0378,t05:0.0934):0.0744,t15:0.1366):0.0116,(t29:0.0055,(t11:0.0365,t19:0.1209):0.0165):0.0436):0.0147):0.0075,t13:0.1081):0.0093,(((t26:0.0655,t03:0.0084):0.0214,t12:0.0499):0.0101,((((t02:0.0290,t06:0.2331):0.0090,t25:0.2054):0.0221,(t17:0.0083,(t22:0.0323,((t09:0.1237,t01:0.0252):0.0033,t27:0.1020):0.0020):0.1021):0.2369):0.0644,((t10:0.0070,t18:0.0455):0.0086,(t28:0.0847,t21:0.0249):0.0267):0.0415):0.0489):0.0084):0.0091);",
+   "source": "random 30-taxon tree, AliSim GTR{1.0,4.0,1.0,1.0,4.0,1.0}+F{0.3,0.2,0.2,0.3}+G4{0.5}, 1000 sites, seed 7"
+  }
+ },
+ "models": {
+  "hky10_3000": {
+   "file": "hky10_3000.fasta",
+   "generating_model": "HKY+F",
+   "source": "random 10-taxon tree, AliSim HKY{8.0}+F{0.4,0.1,0.1,0.4}, 3000 sites, seed 11"
+  },
+  "sim7_300": {
+   "file": "sim7_300.fasta",
+   "generating_model": "JC",
+   "source": "tests/conftest.py fixture, simulated under JC"
+  }
+ },
+ "compare": {
+  "perf_a_vs_b": {
+   "a": "((a,b),(c,(d,(e,(f,(g,h))))));",
+   "b": "((a,c),(b,(d,(e,(f,(h,g))))));",
+   "a_unrooted": "(a,b,(c,(d,(e,(f,(g,h))))));",
+   "b_unrooted": "(a,c,(b,(d,(e,(f,(h,g))))));",
+   "expected_rf": 2,
+   "expected_rooted_rf": 4
+  },
+  "rerooted_same": {
+   "a": "(((A:0.05,B:0.05):0.05,(C:0.05,D:0.05):0.05):0.05,(E:0.05,F:0.05):0.05,G:0.1);",
+   "b": "(A:0.3,(B:0.1,((D:0.2,C:0.01):0.4,((F:0.1,E:0.1):0.2,G:0.5):0.1):0.3):0.1);",
+   "a_unrooted": "(((A:0.05,B:0.05):0.05,(C:0.05,D:0.05):0.05):0.05,(E:0.05,F:0.05):0.05,G:0.1);",
+   "b_unrooted": "(A:0.4,B:0.1,((D:0.2,C:0.01):0.4,((F:0.1,E:0.1):0.2,G:0.5):0.1):0.3);",
+   "expected_rf": 0
+  },
+  "different_taxa": {
+   "a": "((a,b),(c,(d,(e,(f,(g,h))))));",
+   "b": "((a,c),(b,(d,(e,(f,(z,g))))));",
+   "a_unrooted": "(a,b,(c,(d,(e,(f,(g,h))))));",
+   "b_unrooted": "(a,c,(b,(d,(e,(f,(z,g))))));",
+   "expected_rf": null,
+   "expected_shared_rf": 2
+  },
+  "different_taxa_shifted": {
+   "a": "((a,b),(c,(d,(e,(f,(g,h))))));",
+   "b": "((z,c),(b,(d,(e,(f,(h,g))))));",
+   "a_unrooted": "(a,b,(c,(d,(e,(f,(g,h))))));",
+   "b_unrooted": "(z,c,(b,(d,(e,(f,(h,g))))));",
+   "expected_rf": null,
+   "expected_shared_rf": 0
+  }
+ },
+ "replicates": {
+  "sim7_60_x10": {
+   "files": [
+    "sim7_60_s101.fasta",
+    "sim7_60_s102.fasta",
+    "sim7_60_s103.fasta",
+    "sim7_60_s104.fasta",
+    "sim7_60_s105.fasta",
+    "sim7_60_s106.fasta",
+    "sim7_60_s107.fasta",
+    "sim7_60_s108.fasta",
+    "sim7_60_s109.fasta",
+    "sim7_60_s110.fasta"
+   ],
+   "true_newick": "(((A:0.05,B:0.05):0.05,(C:0.05,D:0.05):0.05):0.05,(E:0.05,F:0.05):0.05,G:0.1);",
+   "source": "TRUE_NEWICK, JC, 60 sites, seeds 101-110"
+  }
+ },
+ "alignment": {
+  "unaligned": "indel8_unaligned.fasta",
+  "true_alignment": "indel8_true_alignment.fasta",
+  "tree": "(((t04:0.3426,t06:0.3066):0.0032,((t05:0.1616,t08:0.0752):0.0471,t07:0.0035):0.0020):0.0197,((t02:0.1625,t01:0.1170):0.0279,t03:0.1903):0.0861);",
+  "n_gap_columns": 77,
+  "queries": [
+   {
+    "sequence": "t02",
+    "position": 61,
+    "target": "t05",
+    "expected_position": 59,
+    "column": 61
+   },
+   {
+    "sequence": "t01",
+    "position": 75,
+    "target": "t07",
+    "expected_position": 75,
+    "column": 75
+   },
+   {
+    "sequence": "t08",
+    "position": 82,
+    "target": "t03",
+    "expected_position": 78,
+    "column": 82
+   },
+   {
+    "sequence": "t04",
+    "position": 85,
+    "target": "t02",
+    "expected_position": 85,
+    "column": 85
+   },
+   {
+    "sequence": "t08",
+    "position": 149,
+    "target": "t05",
+    "expected_position": 150,
+    "column": 155
+   },
+   {
+    "sequence": "t08",
+    "position": 217,
+    "target": "t04",
+    "expected_position": 217,
+    "column": 223
+   }
+  ],
+  "source": "JC69 + branch-placed deletions, own evolver in this file"
+ },
+ "ragged": {
+  "file": "ragged7.fasta",
+  "expected": "refuse"
+ },
+ "primates": {
+  "sdist": "https://files.pythonhosted.org/packages/f6/a0/cf657d076ec56a5f9e5c29a560c1f97b8eb6ae6608dc8bc95b4e2437f129/biopython-1.88.tar.gz",
+  "sdist_sha256": "9aaa31c0bda4d059f7b2ee00bfdb5cbb73ade3057aa4b737a7cc0187091d071a",
+  "member": "biopython-1.88/Tests/ExtendedPhylip/primates.phyx",
+  "source": "Hayasaka, Gojobori & Horai 1988, 12 primates x 898 bp mtDNA",
+  "reference_clades": {
+   "Homo+Pan": [
+    "Homo_sapiens",
+    "Pan"
+   ],
+   "Homininae": [
+    "Homo_sapiens",
+    "Pan",
+    "Gorilla"
+   ],
+   "Hominidae": [
+    "Homo_sapiens",
+    "Pan",
+    "Gorilla",
+    "Pongo"
+   ],
+   "Hominoidea": [
+    "Homo_sapiens",
+    "Pan",
+    "Gorilla",
+    "Pongo",
+    "Hylobates"
+   ],
+   "Macaca": [
+    "Macaca_fuscus",
+    "Macaca_mulatta",
+    "Macaca_fascicularis",
+    "Macaca_sylvanus"
+   ],
+   "Macaca minus sylvanus": [
+    "Macaca_fuscus",
+    "Macaca_mulatta",
+    "Macaca_fascicularis"
+   ],
+   "Catarrhini": [
+    "Homo_sapiens",
+    "Pan",
+    "Gorilla",
+    "Pongo",
+    "Hylobates",
+    "Macaca_fuscus",
+    "Macaca_mulatta",
+    "Macaca_fascicularis",
+    "Macaca_sylvanus"
+   ],
+   "Anthropoidea": [
+    "Homo_sapiens",
+    "Pan",
+    "Gorilla",
+    "Pongo",
+    "Hylobates",
+    "Macaca_fuscus",
+    "Macaca_mulatta",
+    "Macaca_fascicularis",
+    "Macaca_sylvanus",
+    "Saimiri_sciureus"
+   ]
+  },
+  "note": "Reference clades are the accepted primate classification, not the tree these 898 sites were generated on: a tool can miss one because the data do not hold it."
+ }
+}
