@@ -15,11 +15,25 @@ on file order).
 
 from __future__ import annotations
 
+import os
 import re
 import shlex
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parent.parent
+
+# This reads the source as text. Under mutmut that text is mutmut's rewrite,
+# where each function appears once as the original and again in every mutant,
+# so every anchor is found many times and the check fails in mutmut's stats
+# pass, which then checks no mutant at all. mutmut sets this variable for that
+# pass and for every mutant; mutmut never mutates docs/mutate.sh, so nothing
+# this test observes is lost.
+pytestmark = pytest.mark.skipif(
+    "MUTANT_UNDER_TEST" in os.environ,
+    reason="under mutmut the source text is mutmut's rewrite",
+)
 SCRIPT = (ROOT / "docs" / "mutate.sh").read_text()
 
 
