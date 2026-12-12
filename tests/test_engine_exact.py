@@ -57,3 +57,28 @@ def test_a_missing_piqtree_is_refused_with_the_install_hint(monkeypatch):
     assert engine._piqtree is real
     monkeypatch.delitem(sys.modules, "piqtree")  # cached: no import needed now
     assert engine.piqtree() is real
+
+
+class _Unversioned:
+    """An engine that reports no version of either kind."""
+
+
+class _Versioned:
+    """An engine whose versions are not strings, to see them converted."""
+
+    __version__ = (0, 9)
+    __iqtree_version__ = 3.2
+
+
+def test_engine_version_is_piqtrees_and_unknown_when_the_engine_has_none(
+    monkeypatch,
+):
+    """The real engine reports piqtree's installed version; one that reports
+    none is "unknown", lower case, never the text "None"; one that reports a
+    non-string is converted with `str`."""
+    assert engine.engine_version() == importlib.metadata.version("piqtree")
+
+    monkeypatch.setattr(engine, "piqtree", _Unversioned)
+    assert engine.engine_version() == "unknown"
+    monkeypatch.setattr(engine, "piqtree", _Versioned)
+    assert engine.engine_version() == "(0, 9)"
