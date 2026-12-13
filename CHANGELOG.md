@@ -8,6 +8,15 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **A tip label with an underscore is checked as written** (#51).
+  `compare_trees` and `simulate_alignment` build the tree keeping an unquoted
+  `_` as written, but checked its tips for repeats reading every `_` as a
+  space. So a tree holding both `a_b` and `'a b'`, two different tips, was
+  refused as naming `'a b'` twice, and a real repeat of `a_b` was refused
+  under the name `'a b'`, which the caller never wrote. Both now read the
+  labels the same way: the first tree is accepted, and the repeat is refused
+  as `['a_b']`. Trees without an underscore in a tip label are unaffected.
+
 - **`select_substitution_model` ranks protein models for an alignment
   declared protein, whatever its letters** (#51). piqtree passes IQ-TREE only
   the names and sequences, and IQ-TREE then guessed the type from the

@@ -26,7 +26,10 @@ def _raw_tip_labels(text: str) -> list[str | None]:
 
     Uses cogent3's own tokeniser and tree-builder callback, so what counts as a
     tip and a label is the parser's definition rather than a second one written
-    here; the recording subclass only watches what it is handed.
+    here; the recording subclass only watches what it is handed. It parses
+    with the option `make_tree` uses, `underscore_unmunge=False`: the parser's
+    own default reads an unquoted `_` as a space, so the labels checked would
+    not be the tree's (`a_b` and `'a b'` would read as one repeated tip).
     """
     from cogent3.core.tree import TreeBuilder
     from cogent3.parse.newick import parse_string
@@ -39,7 +42,7 @@ def _raw_tip_labels(text: str) -> list[str | None]:
                 labels.append(name)
             return super().create_edge(children, name, *args, **kwargs)
 
-    parse_string(text, _Recorder().create_edge)
+    parse_string(text, _Recorder().create_edge, underscore_unmunge=False)
     return labels
 
 
