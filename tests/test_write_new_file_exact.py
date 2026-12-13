@@ -33,6 +33,11 @@ from phylokit_mcp.roots import ENV, configured_roots, set_roots
 
 from .test_write_new_file_inside import _CHILD, TEXT, TEXT_U
 
+# The directory pytest was started in, before any test changes it. Under
+# mutmut it holds the configuration that mutmut's hook in a child process
+# reads, so a child started anywhere else fails before it runs the mutant.
+_STARTED_IN = os.getcwd()
+
 
 @pytest.fixture
 def here(tmp_path, monkeypatch):
@@ -49,8 +54,9 @@ def test_the_file_is_utf8_even_where_the_locale_is_not(here):
     """As `_write_new_file_inside`'s test of the same name, on this branch:
     the child is started with no roots. It imports the package this test
     imported and inherits the environment, so under mutmut it runs the same
-    mutant; it also inherits this working directory, where mutmut's hook
-    reads its configuration."""
+    mutant. It is started in the directory pytest was started in, not in
+    this test's working directory: mutmut's hook in the child reads its
+    configuration from there."""
     first = here / "here.fa"
     assert write_new_file(str(first), TEXT_U, "out_path") == str(first)
     assert first.read_bytes() == TEXT_U.encode("utf-8")
@@ -73,6 +79,7 @@ def test_the_file_is_utf8_even_where_the_locale_is_not(here):
     child = subprocess.run(
         [sys.executable, "-X", "utf8=0", "-c", script],
         env=env,
+        cwd=_STARTED_IN,
         capture_output=True,
         text=True,
         errors="backslashreplace",
