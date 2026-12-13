@@ -219,6 +219,22 @@ def same_model_warnings(stats: dict, shown: list[str] | None = None) -> list[dic
     return warnings
 
 
+# IQ-TREE's name for each molecule type this server takes, as its `-st` option.
+_IQTREE_SEQUENCE_TYPE = {"dna": "DNA", "protein": "AA"}
+
+
+def sequence_type_option(moltype: str) -> str:
+    """The IQ-TREE option that states the declared molecule type.
+
+    piqtree hands IQ-TREE the names and the sequence strings and nothing else,
+    so without this IQ-TREE detects the type from the characters. A protein
+    alignment of A, C, G and T only was read as DNA: model selection ranked
+    nucleotide models for it, and a protein model failed with "File not found
+    LG". The type is declared, never inferred, all the way to the engine.
+    """
+    return f"-st {_IQTREE_SEQUENCE_TYPE[moltype]}"
+
+
 def model_finder_stats(aln, seed: int) -> dict:
     """ModelFinder's per-model statistics, keyed by IQ-TREE's model names.
 
@@ -249,7 +265,8 @@ def model_finder_stats(aln, seed: int) -> dict:
             "",
             "",
             1,
-            "",
+            # The molecule type `to_cogent3` built the alignment with.
+            sequence_type_option(aln.moltype.label),
         )
     )
     return {
@@ -356,7 +373,12 @@ def build_ml_tree(
 ):
     from .alignment import to_cogent3
 
-    return piqtree().build_tree(to_cogent3(seqs, moltype), model, rand_seed=seed)
+    return piqtree().build_tree(
+        to_cogent3(seqs, moltype),
+        model,
+        rand_seed=seed,
+        other_options=sequence_type_option(moltype),
+    )
 
 
 def tree_log_likelihood(tree) -> float | None:

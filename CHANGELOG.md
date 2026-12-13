@@ -8,6 +8,19 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **`select_substitution_model` ranks protein models for an alignment
+  declared protein, whatever its letters** (#51). piqtree passes IQ-TREE only
+  the names and sequences, and IQ-TREE then guessed the type from the
+  characters, so a protein alignment of A, C, G and T only (alanine, cysteine,
+  glycine, threonine) was ranked against nucleotide models, and a DNA model
+  was named best with no warning. The declared `sequence_type` is now passed
+  to IQ-TREE (`-st AA` / `-st DNA`) for model selection and for the maximum
+  likelihood tree. DNA results are unchanged: on the suite's DNA alignment,
+  every model's log-likelihood is identical with and without the option.
+  `infer_tree` on such an alignment still fails with IQ-TREE's
+  "File not found LG": its bootstrap replicates call the engine from
+  `bootstrap.py`, which does not yet pass the type.
+
 - **A `seed`, `replicates` or `simulate_alignment` `length` that is not an
   integer is refused by name** (#55). Each check compared the value against
   its range before checking that it was an integer, so a string, `None` or a
