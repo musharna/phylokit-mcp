@@ -142,3 +142,23 @@ def test_an_infinite_length_reaches_an_mcp_caller_as_a_refusal():
         f"finite and non-negative ([inf]). {UNUSABLE}"
     )
     assert not simulated.is_error
+
+
+def test_the_refusal_does_not_depend_on_piqtree_exposing_its_exceptions_module(
+    monkeypatch,
+):
+    """Review of #155: the catch named `pt.exceptions.IqTreeError`, an attribute
+    that exists only because some piqtree submodule happens to import
+    `piqtree.exceptions`; this file's own import of it would have hidden its
+    absence. With the attribute gone, the catch's own expression raised
+    AttributeError in place of the refusal."""
+    monkeypatch.delattr(engine.piqtree(), "exceptions")
+    with pytest.raises(ValueError) as exc:
+        simulate_alignment("(a:10.5,b:10.5,c:10.5,d:10.5);", length=20, seed=1)
+    assert type(exc.value) is ValueError
+    assert str(exc.value).startswith(
+        "IQ-TREE will not simulate along this tree: Extremely long mean branch "
+        "length (10.5). "
+    )
+    # Positive control: without the attribute, a usable tree still simulates.
+    simulate_alignment("(a:0.1,b:0.1,c:0.1,d:0.1);", length=20, seed=1)

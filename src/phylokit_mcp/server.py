@@ -621,11 +621,17 @@ def simulate_alignment(
             "tree would not be the tree simulated."
         )
     pt = engine.piqtree()
+    # Imported by name, after engine.piqtree() has pinned threads: the
+    # `piqtree.exceptions` attribute exists only if some piqtree submodule
+    # happened to import it, and a catch that names a missing attribute
+    # raises AttributeError in place of the error it was written for.
+    from piqtree.exceptions import IqTreeError
+
     try:
         aln = pt.simulate_alignment(
             tree=tree, model=model, length=length, rand_seed=seed
         )
-    except pt.exceptions.IqTreeError as exc:
+    except IqTreeError as exc:
         # IQ-TREE refuses a tree whose mean branch length is 10 or more, by its
         # own count of the edges (a two-way root adds one of length 0). That
         # refusal is about the caller's lengths, so it is passed on as one; the
