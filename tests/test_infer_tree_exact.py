@@ -211,6 +211,23 @@ def _watch(monkeypatch) -> list[tuple]:
     return seen
 
 
+def test_an_ml_tree_without_a_likelihood_fails_the_call(monkeypatch):
+    """The ML tree the engine hands back carries no log-likelihood: the call
+    fails, naming what the tree did carry. It used to return the whole result
+    with `log_likelihood: None` and no warning, a fitted tree reported as if
+    it had never been scored. The same run with the likelihood is the control."""
+    _script(monkeypatch, _nonparametric_run())
+    assert infer_tree(FASTA, **GOOD)["log_likelihood"] == LNL
+
+    _script(monkeypatch, [_tree(ML)] + [_tree(n) for n in REPLICATES])
+    with pytest.raises(RuntimeError) as exc:
+        infer_tree(FASTA, **GOOD)
+    assert str(exc.value) == (
+        "IQ-TREE returned a tree with no log-likelihood (params: {}); the "
+        "engine's output format has changed."
+    )
+
+
 def test_the_nonparametric_result_is_known_in_advance(monkeypatch):
     """Every field, compared whole. C|D|E|F sits exactly on the 0.70 line, so
     `newick_supported` keeps it (the line is inclusive) and collapses C|D. The

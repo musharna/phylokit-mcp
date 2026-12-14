@@ -71,14 +71,18 @@ def test_same_model_needs_both_the_likelihood_and_the_parameter_count():
     assert restrict_models(stats, ["JC", "TNe"])[2] == []
 
 
-def test_an_entry_without_statistics_is_kept_not_a_crash():
-    # rank_models skips such an entry (test_models.py); restricting to it first
-    # must not raise before the ranking gets the chance.
+def test_a_named_entry_without_statistics_is_refused_not_dropped():
+    """A named model that cannot be scored is refused here, by name, rather
+    than kept for the ranking to drop without a word (it used to be). The same
+    restriction without it is the positive control."""
     stats = {"JC": Stat(-100.0, 9), "broken": object()}
-    subset, resolved, warnings = restrict_models(stats, ["JC", "broken"])
-    assert list(subset) == ["JC", "broken"]
-    assert resolved == {}
-    assert warnings == []
+    subset, resolved, warnings = restrict_models(stats, ["JC"])
+    assert (list(subset), resolved, warnings) == (["JC"], {}, [])
+    with pytest.raises(RuntimeError) as exc:
+        restrict_models(stats, ["JC", "broken"])
+    assert str(exc.value).startswith(
+        "model_finder's statistics for 'broken' have no lnL or nfp ("
+    )
 
 
 class Partial:
@@ -90,19 +94,22 @@ class Partial:
 
 def test_entries_without_statistics_are_not_one_model():
     # Issue #95: two stat-less entries both keyed (None, None) and were called
-    # one model. rank_models skips such entries; so must the same-model check,
-    # including an entry that has only one of the two fields.
-    stats = {
-        "JC": Stat(-100.0, 9),
-        "F81": Stat(-100.0, 9),  # a real pair, which must still be reported
-        "a": object(),
-        "b": object(),
-        "lnl_only_1": Partial(lnL=-50.0),
-        "lnl_only_2": Partial(lnL=-50.0),
-        "nfp_only_1": Partial(nfp=3),
-        "nfp_only_2": Partial(nfp=3),
-    }
-    _, _, warnings = restrict_models(stats, list(stats))
+    # one model. Such entries are now refused, and two of a kind are refused
+    # at the first, never paired, whichever of the two fields they lack.
+    real = {"JC": Stat(-100.0, 9), "F81": Stat(-100.0, 9)}
+    for first, second, missing in (
+        (object(), object(), "lnL or nfp"),
+        (Partial(lnL=-50.0), Partial(lnL=-50.0), "nfp"),
+        (Partial(nfp=3), Partial(nfp=3), "lnL"),
+    ):
+        stats = {**real, "x1": first, "x2": second}
+        with pytest.raises(RuntimeError) as exc:
+            restrict_models(stats, list(stats))
+        assert str(exc.value).startswith(
+            f"model_finder's statistics for 'x1' have no {missing} ("
+        )
+    # The real pair, alone, is still reported.
+    _, _, warnings = restrict_models(real, list(real))
     assert warnings == [
         {
             "code": "same_model_two_names",
@@ -110,4 +117,3 @@ def test_entries_without_statistics_are_not_one_model():
             "models": ["JC", "F81"],
         }
     ]
-    assert restrict_models(stats, ["a", "b"])[2] == []
