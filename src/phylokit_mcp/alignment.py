@@ -46,7 +46,14 @@ def _accepts(moltype: str, char: str) -> bool:
     from cogent3 import get_moltype
 
     mt = get_moltype(moltype)
-    raw = char.encode("utf8")
+    try:
+        raw = char.encode("utf8")
+    except UnicodeEncodeError:
+        # A lone surrogate (as `errors="surrogateescape"` leaves for a byte
+        # that is not UTF-8) has no UTF-8 form, so cogent3, which encodes every
+        # sequence, cannot hold it: rejected, and named in the refusal, rather
+        # than raised as the codec's error.
+        return False
     coerced = mt.coerce_to(raw) if mt.coerce_to else raw
     return bool(mt.is_valid(coerced))
 

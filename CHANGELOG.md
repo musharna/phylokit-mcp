@@ -30,6 +30,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   below 1 still return the best model alone. MCP clients were already
   shielded by the tool schema; Python callers were not.
 
+- **A lone surrogate in a sequence is refused as an unrecognised character.**
+  The character check encoded each character as UTF-8 before asking cogent3,
+  so a lone surrogate (what `errors="surrogateescape"` leaves for a byte that
+  is not UTF-8) raised the codec's `UnicodeEncodeError` out of `infer_tree`,
+  `select_substitution_model`, `align_sequences` and `map_positions` called
+  from Python. It is now named in the usual "Unrecognised characters"
+  refusal. MCP clients could not send one.
+
 - **`select_substitution_model` ranks protein models for an alignment
   declared protein, whatever its letters** (#51). piqtree passes IQ-TREE only
   the names and sequences, and IQ-TREE then guessed the type from the
