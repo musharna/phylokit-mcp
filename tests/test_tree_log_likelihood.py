@@ -10,7 +10,10 @@ None default (an object with no `params` raises), and the None check turned
 off (`float(None)` for a tree without "lnL"). Neither can run through
 `infer_tree`: piqtree 0.8.3 sets `params["lnL"]` on every tree it returns, or
 raises ParseIqTreeError. So each way a likelihood can be missing is fed to
-the function here directly, beside a tree that has one.
+the function here directly, beside a tree that has one. A missing likelihood
+used to come back as None, which `infer_tree` reported as `log_likelihood:
+null` beside a fitted tree; it is now refused, and the refusal shows what the
+tree did carry.
 
 The value is also checked where it comes from. On the real engine's trees, the
 ML search's and UFBoot2's, it is exactly piqtree's `params["lnL"]`, and
@@ -60,20 +63,32 @@ def test_the_likelihood_on_a_tree_is_returned_exactly_as_a_float():
         assert type(value) is float
 
 
-def test_a_tree_carrying_no_likelihood_gives_none_beside_one_that_does():
-    """None, whichever way the likelihood is missing: no `params` attribute at
-    all, `params` None, `params` empty (a tree read from Newick), `params`
+def _refusal(params: dict) -> str:
+    return (
+        f"IQ-TREE returned a tree with no log-likelihood (params: {params!r}); "
+        "the engine's output format has changed."
+    )
+
+
+def test_a_tree_carrying_no_likelihood_is_refused_beside_one_that_does():
+    """Refused, whichever way the likelihood is missing: no `params` attribute
+    at all, `params` None, `params` empty (a tree read from Newick), `params`
     without "lnL", or "lnL" stored as None. piqtree 0.8.3 never returns such a
     tree (it raises ParseIqTreeError when IQ-TREE's output has no likelihood),
     so only a direct call reaches these paths. The positive control, in the
     same test, is the same tree and keys with the likelihood added: a function
-    that answered None to everything fails it."""
-    assert tree_log_likelihood(object()) is None
-    assert tree_log_likelihood(_tree(None)) is None
+    that refused everything fails it."""
     assert make_tree(NEWICK).params == {}
-    assert tree_log_likelihood(make_tree(NEWICK)) is None
-    assert tree_log_likelihood(_tree(dict(MODEL_PARAMS))) is None
-    assert tree_log_likelihood(_tree({**MODEL_PARAMS, "lnL": None})) is None
+    for tree, shown in (
+        (object(), {}),
+        (_tree(None), {}),
+        (make_tree(NEWICK), {}),
+        (_tree(dict(MODEL_PARAMS)), MODEL_PARAMS),
+        (_tree({**MODEL_PARAMS, "lnL": None}), {**MODEL_PARAMS, "lnL": None}),
+    ):
+        with pytest.raises(RuntimeError) as exc:
+            tree_log_likelihood(tree)
+        assert str(exc.value) == _refusal(shown)
 
     assert tree_log_likelihood(_tree({**MODEL_PARAMS, "lnL": LNL})) == LNL
 

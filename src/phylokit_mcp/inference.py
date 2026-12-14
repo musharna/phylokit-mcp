@@ -85,6 +85,25 @@ def _stats_by_name(model_stats: dict) -> dict[str, object]:
     return by_name
 
 
+def _unscorable(name: str, stat: object, lnl: object, k: object) -> RuntimeError:
+    """The refusal for a model ModelFinder reported without lnL or nfp.
+
+    Every model ModelFinder scores carries both (piqtree's `ModelResultValue`
+    requires them). An entry without one is the engine's output changing shape,
+    and it is refused. It used to be skipped: the model vanished from the
+    ranking, even one the caller had named, and the others were ranked as if it
+    had lost. Built only on failure: the check itself stays inline in each loop,
+    which `benchmarks/perf` counts per call.
+    """
+    missing = " or ".join(f for f, v in (("lnL", lnl), ("nfp", k)) if v is None)
+    return RuntimeError(
+        f"model_finder's statistics for {name!r} have no {missing} "
+        f"({stat!r}), so the model cannot be scored. Leaving it out would rank "
+        "the other models as if it had lost; the engine's output format has "
+        "changed."
+    )
+
+
 def rank_models(
     model_stats: dict, n_sites: int, criterion: str = "AIC"
 ) -> list[ModelScore]:
@@ -97,7 +116,7 @@ def rank_models(
         lnl = getattr(stat, "lnL", None)
         k = getattr(stat, "nfp", None)
         if lnl is None or k is None:
-            continue
+            raise _unscorable(name, stat, lnl, k)
         aic, aicc, bic = _information_criteria(float(lnl), int(k), n_sites)
         scored.append(ModelScore(name, float(lnl), int(k), aic, aicc, bic, delta=0.0))
 
@@ -193,7 +212,7 @@ def same_model_warnings(stats: dict, shown: list[str] | None = None) -> list[dic
         lnl = getattr(stat, "lnL", None)
         k = getattr(stat, "nfp", None)
         if lnl is None or k is None:
-            continue
+            raise _unscorable(name, stat, lnl, k)
         twin = None
         for first, first_lnl in firsts.get(k, []):
             if abs(first_lnl - lnl) <= SAME_MODEL_LNL_TOLERANCE:
@@ -410,7 +429,18 @@ def build_ml_tree(
     )
 
 
-def tree_log_likelihood(tree) -> float | None:
+def tree_log_likelihood(tree) -> float:
+    """The log-likelihood IQ-TREE reported for `tree`.
+
+    piqtree sets `params["lnL"]` on every tree it returns. A tree without one is
+    the engine's output changing shape, and it is refused: a missing value was
+    reported as `log_likelihood: null` beside a tree that had been fitted.
+    """
     params = getattr(tree, "params", None) or {}
     lnl = params.get("lnL")
-    return None if lnl is None else float(lnl)
+    if lnl is None:
+        raise RuntimeError(
+            "IQ-TREE returned a tree with no log-likelihood (params: "
+            f"{params!r}); the engine's output format has changed."
+        )
+    return float(lnl)

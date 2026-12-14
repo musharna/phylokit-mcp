@@ -1,16 +1,18 @@
 """same_model_warnings called directly, at the inputs its other tests never reach.
 
 Its tests through `restrict_models` and `select_model` (test_restrict_models.py,
-test_models.py) list the real pair first, put no stat-less entry ahead of it,
-never skip a pair before reporting a later one, and keep every near-pair well
-inside or well outside the tolerance. So a scan that STOPPED at a stat-less
-entry or at a pair `shown` leaves out, or a tolerance read as `<`, passed them
-all (#51 sweep, mutants 23, 47 and 31).
+test_models.py) list the real pair first, never skip a pair before reporting
+a later one, and keep every near-pair well inside or well outside the
+tolerance. So a scan that STOPPED at a pair `shown` leaves out, or a tolerance
+read as `<`, passed them all (#51 sweep, mutants 47 and 31). A stat-less entry
+is refused, wherever it sits, rather than skipped.
 """
 
 from __future__ import annotations
 
 import math
+
+import pytest
 
 from phylokit_mcp.inference import SAME_MODEL_LNL_TOLERANCE, same_model_warnings
 
@@ -34,19 +36,20 @@ def _warning(a: str, b: str) -> dict:
     }
 
 
-def test_an_entry_without_statistics_ahead_of_a_pair_does_not_end_the_scan():
-    """The stat-less entry is skipped, and the pair after it still reported.
-    With the entry last, as the other tests have it, stopping and skipping
-    give the same answer."""
-    stats = {
-        "broken": object(),
-        "JC": Stat(-100.0, 9),
-        "F81": Stat(-100.0, 9),
-    }
-    assert same_model_warnings(stats) == [_warning("JC", "F81")]
-    # The same entries with the stat-less one last: the answer must not move.
-    stats_last = {"JC": stats["JC"], "F81": stats["F81"], "broken": stats["broken"]}
-    assert same_model_warnings(stats_last) == [_warning("JC", "F81")]
+def test_an_entry_without_statistics_is_refused_wherever_it_sits():
+    """A stat-less entry used to be skipped, so a pair could be reported while
+    a model beside it went unexamined. It is refused, ahead of the pair and
+    after it, with or without `shown`. The pair alone is still reported."""
+    pair = {"JC": Stat(-100.0, 9), "F81": Stat(-100.0, 9)}
+    assert same_model_warnings(pair) == [_warning("JC", "F81")]
+    broken = object()
+    for stats in ({"broken": broken, **pair}, {**pair, "broken": broken}):
+        for shown in (None, ["JC"]):
+            with pytest.raises(RuntimeError) as exc:
+                same_model_warnings(stats, shown)
+            assert str(exc.value).startswith(
+                "model_finder's statistics for 'broken' have no lnL or nfp ("
+            )
 
 
 def test_a_pair_left_out_by_shown_does_not_end_the_scan():

@@ -61,6 +61,27 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   tree is still accepted when it shares at most 1,000 taxa with the other,
   since pruning it to those taxa is linear.
 
+- **A model ModelFinder returns without a log-likelihood or parameter count
+  fails `select_substitution_model` instead of vanishing from the ranking.**
+  Such an entry was skipped without a word: a model named in `models` was
+  missing from `ranking` while `restricted_to` still listed it, and the models
+  left were ranked as if it had lost. It is now a RuntimeError naming the
+  model and the field that is missing. piqtree 0.8.3 always reports both, so
+  no result on the current engine changes; this guards a change in its output.
+
+- **`infer_tree` fails when the engine's ML tree carries no log-likelihood,
+  instead of reporting `log_likelihood: null`.** The rest of the result was
+  returned as if the tree had been scored. It is now a RuntimeError that shows
+  what the tree did carry. piqtree 0.8.3 sets the likelihood on every tree it
+  returns, so no result on the current engine changes. The output schema still
+  declares the field nullable; it is never null now.
+
+- **With roots configured, a Linux host without /proc mounted is told why a
+  path is refused.** The refusal said "this platform cannot report where an
+  open file lives ... run on Linux or macOS", on Linux, and the error from
+  reading `/proc/self/fd` was discarded. It now names that error and says to
+  mount /proc; the refusal itself is unchanged.
+
 - **`select_substitution_model` ranks protein models for an alignment
   declared protein, whatever its letters** (#51). piqtree passes IQ-TREE only
   the names and sequences, and IQ-TREE then guessed the type from the

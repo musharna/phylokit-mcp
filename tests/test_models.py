@@ -93,9 +93,20 @@ def test_delta_is_zero_for_the_winner_and_positive_after():
     assert ranked[1].delta < ranked[2].delta
 
 
-def test_entries_without_a_likelihood_are_skipped_not_scored_as_zero():
-    ranked = rank_models({"good": FakeStat(-100.0, 5), "broken": object()}, 500)
-    assert [m.name for m in ranked] == ["good"]
+def test_an_entry_without_a_likelihood_is_refused_not_skipped_or_scored_as_zero():
+    """Skipped, the model vanished from the ranking with no word; scored as 0
+    it would have won. Either way the ranking is not ModelFinder's. Refused,
+    by name, beside the same ranking without it."""
+    assert [m.name for m in rank_models({"good": FakeStat(-100.0, 5)}, 500)] == ["good"]
+    with pytest.raises(RuntimeError) as exc:
+        rank_models({"good": FakeStat(-100.0, 5), "broken": object()}, 500)
+    assert str(exc.value).startswith(
+        "model_finder's statistics for 'broken' have no lnL or nfp (<object object at "
+    )
+    assert str(exc.value).endswith(
+        "), so the model cannot be scored. Leaving it out would rank the other "
+        "models as if it had lost; the engine's output format has changed."
+    )
 
 
 @pytest.mark.parametrize("criterion", CRITERIA)
@@ -295,18 +306,32 @@ def test_aicc_ranks_by_aicc_and_falls_back_to_aic_only_where_undefined():
     assert fallback[1].delta == (220.0 + 12 / 7) - 218.0
 
 
-def test_an_entry_missing_either_statistic_is_skipped_wherever_it_sits():
+def test_an_entry_missing_either_statistic_is_refused_wherever_it_sits():
     """Missing lnL or missing parameter count: either one makes the entry
-    unscorable. A broken entry listed first must not end the scan."""
+    unscorable, and the refusal names the one that is missing. Listed first or
+    last, after a scorable entry, it is still refused."""
 
     class OnlyLikelihood:
         lnL = -90.0
 
-    ranked = rank_models(
-        {"broken": object(), "no_k": OnlyLikelihood(), "good": FakeStat(-100.0, 5)},
-        500,
-    )
-    assert [m.name for m in ranked] == ["good"]
+        def __repr__(self) -> str:
+            return "OnlyLikelihood"
+
+    class OnlyCount:
+        nfp = 4
+
+        def __repr__(self) -> str:
+            return "OnlyCount"
+
+    good = FakeStat(-100.0, 5)
+    assert [m.name for m in rank_models({"good": good}, 500)] == ["good"]
+    for bad, missing in ((OnlyLikelihood(), "nfp"), (OnlyCount(), "lnL")):
+        for stats in ({"bad": bad, "good": good}, {"good": good, "bad": bad}):
+            with pytest.raises(RuntimeError) as exc:
+                rank_models(stats, 500)
+            assert str(exc.value).startswith(
+                f"model_finder's statistics for 'bad' have no {missing} ({bad!r}), "
+            )
 
 
 def test_duplicates_must_agree_on_the_parameter_count_too():
@@ -452,6 +477,38 @@ def test_select_model_ties_at_exactly_the_margin_and_trims_to_top_n(monkeypatch)
             "k2"
         ]
     assert len(select_model(DNA20, top_n=6)["ranking"]) == 6
+
+
+def test_a_named_model_without_statistics_fails_the_call_not_the_ranking(
+    monkeypatch,
+):
+    """The caller's view of a model ModelFinder returned without a parameter
+    count. It used to drop out of the ranking while `restricted_to` still
+    listed it, so a named model was missing from the answer, with no word, and
+    the two left were ranked as if it had lost. The same call without it is
+    the positive control."""
+
+    class NoCount:
+        lnL = -95.0
+
+        def __repr__(self) -> str:
+            return "NoCount"
+
+    stats = {"JC": FakeStat(-100.0, 5), "K2P": FakeStat(-97.0, 6)}  # AIC 210, 206
+    _scripted_model_finder(monkeypatch, stats)
+    result = select_model(DNA20, models=["JC", "K2P"])
+    assert [m["model"] for m in result["ranking"]] == ["K2P", "JC"]
+    assert result["n_models_compared"] == 2
+
+    _scripted_model_finder(monkeypatch, {**stats, "GTR+F": NoCount()})
+    for models in (["JC", "K2P", "GTR+F"], None):
+        with pytest.raises(RuntimeError) as exc:
+            select_model(DNA20, models=models)
+        assert str(exc.value) == (
+            "model_finder's statistics for 'GTR+F' have no nfp (NoCount), so the "
+            "model cannot be scored. Leaving it out would rank the other models as "
+            "if it had lost; the engine's output format has changed."
+        )
 
 
 def _same_model(a: str, b: str) -> dict:
