@@ -621,10 +621,11 @@ def simulate_alignment(
             "tree would not be the tree simulated."
         )
     pt = engine.piqtree()
-    # Imported by name, after engine.piqtree() has pinned threads: the
-    # `piqtree.exceptions` attribute exists only if some piqtree submodule
-    # happened to import it, and a catch that names a missing attribute
-    # raises AttributeError in place of the error it was written for.
+    # Imported by name, not read as `pt.exceptions`: that attribute exists only
+    # if some piqtree submodule happened to import it, and a catch that names a
+    # missing attribute raises AttributeError in place of the error it was
+    # written for. (Threads are already pinned: `engine` sets them when it is
+    # imported, before piqtree is.)
     from piqtree.exceptions import IqTreeError
 
     try:
