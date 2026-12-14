@@ -73,12 +73,15 @@ def fd_path(fd: int) -> str:
 
     Linux answers through /proc, macOS through F_GETPATH. Anywhere else there
     is no way to ask, and a containment check that cannot be made is refused,
-    never skipped.
+    never skipped. The refusal carries /proc's own error: on Linux with /proc
+    not mounted, that error, not the platform, is the reason.
     """
     try:
         return os.readlink(f"/proc/self/fd/{fd}")
-    except OSError:
-        pass
+    except OSError as exc:
+        # Not yet a failure: macOS has no /proc and answers below. Kept for
+        # the refusal if nothing below can answer either.
+        proc_error = exc
     try:
         import fcntl
     except ImportError:
@@ -87,9 +90,11 @@ def fd_path(fd: int) -> str:
         getpath = getattr(fcntl, "F_GETPATH", None)  # macOS only
     if getpath is None:
         raise CannotLocateDescriptorError(
-            "this platform cannot report where an open file lives, so the "
-            f"configured roots cannot be enforced on it. Run without {ENV} / "
-            "--root, or on Linux or macOS."
-        )
+            f"cannot tell where open file descriptor {fd} lives: reading "
+            f"/proc/self/fd/{fd} failed ({proc_error}) and this platform has no "
+            "fcntl F_GETPATH, so the configured roots cannot be enforced on it. "
+            f"Run without {ENV} / --root, or on Linux with /proc mounted, or on "
+            "macOS."
+        ) from proc_error
     raw = fcntl.fcntl(fd, getpath, bytes(1024))
     return os.fsdecode(raw.split(b"\0", 1)[0])

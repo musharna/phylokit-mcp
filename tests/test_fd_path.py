@@ -33,11 +33,26 @@ from phylokit_mcp.roots import ENV, CannotLocateDescriptorError, fd_path
 MACOS_F_GETPATH = 50  # <sys/fcntl.h>
 MAXPATHLEN = 1024  # macOS; also CPython's limit on a bytes fcntl argument
 
-REFUSAL = (
-    "this platform cannot report where an open file lives, so the "
-    f"configured roots cannot be enforced on it. Run without {ENV} / "
-    "--root, or on Linux or macOS."
-)
+
+def _refusal(fd: int) -> str:
+    """The refusal, with the error /proc gave (as `_hide_proc` raises it)."""
+    return (
+        f"cannot tell where open file descriptor {fd} lives: reading "
+        f"/proc/self/fd/{fd} failed ([Errno 2] No such file or directory: "
+        f"'/proc/self/fd/{fd}') and this platform has no fcntl F_GETPATH, so the "
+        f"configured roots cannot be enforced on it. Run without {ENV} / --root, "
+        "or on Linux with /proc mounted, or on macOS."
+    )
+
+
+def _assert_carries_procs_error(exc: CannotLocateDescriptorError, fd: int) -> None:
+    """The refusal names /proc's error and chains it: it used to say only
+    "this platform cannot report", on Linux too, with the cause discarded."""
+    assert str(exc) == _refusal(fd)
+    assert isinstance(exc.__cause__, FileNotFoundError)
+    assert exc.__cause__.errno == errno.ENOENT
+    assert exc.__cause__.filename == f"/proc/self/fd/{fd}"
+
 
 _real_readlink = os.readlink
 
@@ -130,7 +145,7 @@ def test_with_fcntl_but_no_f_getpath_the_check_is_refused(opened, monkeypatch):
 
     with pytest.raises(CannotLocateDescriptorError) as exc:
         fd_path(fd)
-    assert str(exc.value) == REFUSAL
+    _assert_carries_procs_error(exc.value, fd)
 
     monkeypatch.setitem(sys.modules, "fcntl", _macos_fcntl([]))
     assert fd_path(fd) == real
@@ -147,8 +162,32 @@ def test_with_no_fcntl_module_the_check_is_refused(opened, monkeypatch):
 
     with pytest.raises(CannotLocateDescriptorError) as exc:
         fd_path(fd)
-    assert str(exc.value) == REFUSAL
+    _assert_carries_procs_error(exc.value, fd)
     assert isinstance(exc.value, RuntimeError)
 
     monkeypatch.undo()
     assert fd_path(fd) == real
+
+
+def test_the_tool_refusal_without_proc_names_procs_error(tmp_path, monkeypatch):
+    """What a caller sees: `fasta_path` under configured roots on Linux with
+    /proc not mounted. The refusal used to tell a Linux host to run "on Linux
+    or macOS"; it now carries /proc's error. The same read with /proc in place
+    is the control."""
+    from phylokit_mcp.inputs import InputFileError, read_path
+    from phylokit_mcp.roots import set_roots
+
+    f = tmp_path / "in.fa"
+    f.write_text(">a\nACGT\n")
+    set_roots([str(tmp_path)])
+    try:
+        assert read_path(str(f), "fasta_path") == ">a\nACGT\n"
+        _hide_proc(monkeypatch)
+        with pytest.raises(InputFileError) as exc:
+            read_path(str(f), "fasta_path")
+    finally:
+        set_roots(None)
+    message = str(exc.value)
+    assert message.startswith("fasta_path: cannot tell where open file descriptor ")
+    assert "failed ([Errno 2] No such file or directory: '/proc/self/fd/" in message
+    assert message.endswith("or on Linux with /proc mounted, or on macOS.")
