@@ -47,6 +47,20 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   labels the same way: the first tree is accepted, and the repeat is refused
   as `['a_b']`. Trees without an underscore in a tip label are unaffected.
 
+- **A NaN in a model parameter no longer stops the server.** `infer_tree`
+  and `simulate_alignment` passed a model such as `GTR{nan,1,1,1,1}` or
+  `GTR+F{nan,0.2,0.3,0.4}` to IQ-TREE, which aborted the whole process, so
+  every later call failed until the client restarted it. A fixed rate,
+  frequency or shape parameter that is not a finite number (`nan`, `inf`,
+  `1e999`) is now refused by name before the engine runs. Finite values are
+  unaffected.
+- **`compare_trees` caps the taxa two trees share at 1,000.** Its work and
+  its reply grew with the square of that number, so a 47 KB pair of trees
+  with 6,000 taxa took 18 s and 1.8 GB. Past the cap the call is refused;
+  `capabilities` reports the cap as `limits.max_compare_shared_taxa`. A larger
+  tree is still accepted when it shares at most 1,000 taxa with the other,
+  since pruning it to those taxa is linear.
+
 - **`select_substitution_model` ranks protein models for an alignment
   declared protein, whatever its letters** (#51). piqtree passes IQ-TREE only
   the names and sequences, and IQ-TREE then guessed the type from the

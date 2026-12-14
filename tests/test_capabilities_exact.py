@@ -51,6 +51,7 @@ LIMITS = {
     "max_replicates": 1000,
     "ufboot_min_replicates": 1000,
     "ufboot_max_replicates": 10_000,
+    "max_compare_shared_taxa": 1000,
 }
 # The nonparametric bootstrap's customary lines, and UFBoot2's: its authors
 # read a clade as supported at 95 (Hoang et al. 2018).

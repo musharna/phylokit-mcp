@@ -70,7 +70,10 @@ embeds IQ-TREE 3 as a library.
 
 The other realistic risk is resource exhaustion, not code execution. Inputs are
 capped: an alignment at 200 taxa and 100,000 sites, a file read at 32 MiB,
-bootstrap replicates at 1,000 (UFBoot2 at 10,000), and MAFFT is killed after 600 s.
+bootstrap replicates at 1,000 (UFBoot2 at 10,000), the taxa two trees share in
+`compare_trees` at 1,000, and MAFFT is killed after 600 s. A model's fixed
+parameters must be finite numbers: IQ-TREE aborts the process on a NaN rate
+or frequency, so `nan` and `inf` are refused before the engine is called.
 Inference itself has no time limit, and maximum-likelihood search is CPU-bound and
 superlinear in taxa and sites, so an alignment inside the caps can still occupy a
 core for a long time. Run it where that is acceptable, and prefer a bounded
