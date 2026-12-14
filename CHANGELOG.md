@@ -8,6 +8,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **A Newick string that ends in `:` is refused by name.** `compare_trees`
+  and `simulate_alignment` given a tree cut off after its last `:` (e.g.
+  `((a,b),(c,d)):`) raised a bare `TypeError` from cogent3's parser, which an
+  MCP client received as `Error executing tool` with no reason. It is now a
+  refusal saying the `:` needs a branch length after it.
+
 - **`select_substitution_model` ranks protein models for an alignment
   declared protein, whatever its letters** (#51). piqtree passes IQ-TREE only
   the names and sequences, and IQ-TREE then guessed the type from the
