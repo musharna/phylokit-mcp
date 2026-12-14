@@ -8,7 +8,8 @@ same taxon twice were compared as if they held a taxon called `a.2` -- a
 distance over a taxon that does not exist, returned as a normal result.
 
 Both are the caller's input, so both are refused here, as TreeInputError, with
-the parser's own message.
+the parser's own message. So is text that ends in ':', which the parser
+reports as a bare TypeError rather than as its own error.
 """
 
 from __future__ import annotations
@@ -26,7 +27,10 @@ def _raw_tip_labels(text: str) -> list[str | None]:
 
     Uses cogent3's own tokeniser and tree-builder callback, so what counts as a
     tip and a label is the parser's definition rather than a second one written
-    here; the recording subclass only watches what it is handed.
+    here; the recording subclass only watches what it is handed. It parses
+    with the option `make_tree` uses, `underscore_unmunge=False`: the parser's
+    own default reads an unquoted `_` as a space, so the labels checked would
+    not be the tree's (`a_b` and `'a b'` would read as one repeated tip).
     """
     from cogent3.core.tree import TreeBuilder
     from cogent3.parse.newick import parse_string
@@ -39,7 +43,7 @@ def _raw_tip_labels(text: str) -> list[str | None]:
                 labels.append(name)
             return super().create_edge(children, name, *args, **kwargs)
 
-    parse_string(text, _Recorder().create_edge)
+    parse_string(text, _Recorder().create_edge, underscore_unmunge=False)
     return labels
 
 
@@ -56,6 +60,17 @@ def parse_newick(text: str, label: str = "newick"):
         tips = _raw_tip_labels(text)
     except TreeParseError as exc:
         raise TreeInputError(f"{label} is not valid Newick: {exc}") from exc
+    except TypeError as exc:
+        # cogent3's parser reads the token after ':' as the length, and at the
+        # end of the text that token is its end marker, None: `float(None)` is
+        # a TypeError, not its TreeParseError. Only that input is the caller's
+        # fault; any other TypeError is a bug and stays one.
+        if not text.endswith(":"):
+            raise
+        raise TreeInputError(
+            f"{label} is not valid Newick: it ends with ':', which must be "
+            "followed by a branch length (e.g. 'a:0.1')."
+        ) from exc
 
     unnamed = sum(1 for t in tips if not t)
     if unnamed:

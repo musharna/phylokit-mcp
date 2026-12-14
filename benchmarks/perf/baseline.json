@@ -96,7 +96,7 @@
    "diagnostics.py:model_choice_is_close": 1,
    "diagnostics.py:thin_information": 1,
    "diagnostics.py:threads_not_pinned": 1,
-   "engine.py:is_integer": 1,
+   "engine.py:is_integer": 2,
    "engine.py:piqtree": 1,
    "engine.py:threads_pinned": 1,
    "engine.py:validate_seed": 1,

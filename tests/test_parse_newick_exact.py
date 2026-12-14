@@ -151,3 +151,68 @@ def test_the_refusals_reach_an_mcp_caller_whole_under_the_argument_name():
     assert simulated.structured_content["alignment"]["n_taxa"] == 5
     assert not compared.is_error
     assert compared.structured_content["robinson_foulds"] == 0
+
+
+TRAILING_COLON = (
+    "is not valid Newick: it ends with ':', which must be followed by a branch "
+    "length (e.g. 'a:0.1')."
+)
+
+
+def test_text_ending_in_a_colon_is_refused_not_raised_as_a_type_error():
+    """Found by the property tests (`test_fuzz_properties.py`): cogent3's parser
+    reads the token after ':' as the length, and at the end of the text it
+    calls `float(None)`, so `"(:"` and a tree cut off after its last ':' raised
+    a bare TypeError, which an MCP client receives as a masked crash."""
+    assert str(_refusal("(:")) == f"newick {TRAILING_COLON}"
+    exc = _refusal("((a:1,b:1):1,(c:1,d:1)):  \n", "newick_b")
+    assert str(exc) == f"newick_b {TRAILING_COLON}"
+    assert type(exc.__cause__) is TypeError
+    # Positive controls: with the length it introduces, the same text is a
+    # tree; and a ':' followed by anything but a number is still the parser's
+    # own refusal, not this one.
+    tree = parse_newick("((a:1,b:1):1,(c:1,d:1)):0.5;", "newick_b")
+    assert tree.get_tip_names() == ["a", "b", "c", "d"]
+    with pytest.raises(TreeParseError) as parser:
+        make_tree("((a:1,b:1):1,(c:1,d:1)):;")
+    assert str(_refusal("((a:1,b:1):1,(c:1,d:1)):;")) == (
+        f"newick is not valid Newick: {parser.value}"
+    )
+
+
+def test_a_type_error_from_the_parser_on_other_text_is_not_relabelled(monkeypatch):
+    """Only the one input that is the caller's fault is translated: any other
+    TypeError from the parser is a bug, and is raised as one."""
+    import cogent3
+
+    def broken(text):
+        raise TypeError("a bug in the parser")
+
+    monkeypatch.setattr(cogent3, "make_tree", broken)
+    with pytest.raises(TypeError, match="^a bug in the parser$"):
+        parse_newick("((a,b),(c,d));")
+    assert str(_refusal("((a,b),(c,d)):")) == f"newick {TRAILING_COLON}"
+
+
+def test_a_trailing_colon_reaches_an_mcp_caller_as_a_refusal():
+    async def go():
+        async with Client(server.build_server()) as c:
+            return [
+                await c.call_tool(
+                    "compare_trees",
+                    {"newick_a": "((a,b),(c,d),e);", "newick_b": "((a,b),(c,d),e):"},
+                ),
+                await c.call_tool(
+                    "compare_trees",
+                    {"newick_a": "((a,b),(c,d),e);", "newick_b": "((a,c),(b,d),e);"},
+                ),
+            ]
+
+    refused, compared = anyio.run(go)
+    assert refused.is_error
+    assert refused.content[0].text == (
+        f"Error executing tool compare_trees: newick_b {TRAILING_COLON}"
+    )
+    # Positive control: the same call with a complete tree is answered.
+    assert not compared.is_error
+    assert compared.structured_content["robinson_foulds"] == 4

@@ -32,6 +32,7 @@ from . import engine  # noqa: I001
 # version where the typing_extensions backport would be required.
 import functools
 import inspect
+import math
 import os
 import threading
 import time
@@ -90,6 +91,11 @@ from .splits import (
     robinson_foulds,
     splits_to_newick,
 )
+
+# The start of IQ-TREE's refusal to simulate along a tree whose mean branch
+# length is 10 or more (piqtree 0.8.3: 9.999999 simulates, 10 does not). tests/test_simulate_branch_lengths.py
+# asks the engine for it each run, so a piqtree that rewords it fails there.
+LONG_BRANCHES = "Extremely long mean branch length"
 
 INSTRUCTIONS = f"""\
 Phylogenetic inference over IQ-TREE 3, through piqtree.
@@ -449,6 +455,14 @@ def select_substitution_model(
     engine.validate_seed(seed)
     if criterion not in CRITERIA:
         raise ValueError(f"criterion must be one of {CRITERIA}, got {criterion!r}")
+    # Checked here, before ModelFinder: `select_model` first reads top_n after
+    # every model has been fitted, where a string, None or float was a bare
+    # TypeError. Values below 1 still return the best model alone.
+    if not engine.is_integer(top_n):
+        raise ValueError(
+            "top_n must be an integer (how many ranked models to return), "
+            f"got {top_n!r}."
+        )
     stats = summarise(seqs, sequence_type)
     selection = select_model(
         seqs,
@@ -601,9 +615,48 @@ def simulate_alignment(
             "simulate; without them every sequence comes back identical to the "
             "root, which is an alignment with no signal, not a simulation."
         )
-    aln = engine.piqtree().simulate_alignment(
-        tree=tree, model=model, length=length, rand_seed=seed
-    )
+    # Present is not usable. IQ-TREE simulates a negative or NaN length as 0
+    # while `true_newick` reports the value given, and cannot read an infinite
+    # one (its IqTreeError, masked as a crash). The root's own length, when
+    # written, is passed to IQ-TREE too, so it is checked with the rest.
+    lengths = [e.length for e in tree.get_edge_vector(include_root=False)]
+    if tree.length is not None:
+        lengths.append(tree.length)
+    unusable = [x for x in lengths if not (math.isfinite(x) and x >= 0)]
+    if unusable:
+        raise ValueError(
+            f"{len(unusable)} branch length(s) are not finite and non-negative "
+            f"({unusable[:4]}). IQ-TREE simulates a negative or NaN length as 0 "
+            "and cannot read an infinite one, so the tree returned as the true "
+            "tree would not be the tree simulated."
+        )
+    pt = engine.piqtree()
+    # Imported by name, not read as `pt.exceptions`: that attribute exists only
+    # if some piqtree submodule happened to import it, and a catch that names a
+    # missing attribute raises AttributeError in place of the error it was
+    # written for. (Threads are already pinned: `engine` sets them when it is
+    # imported, before piqtree is.)
+    from piqtree.exceptions import IqTreeError
+
+    try:
+        aln = pt.simulate_alignment(
+            tree=tree, model=model, length=length, rand_seed=seed
+        )
+    except IqTreeError as exc:
+        # IQ-TREE refuses a tree whose mean branch length is 10 or more, by its
+        # own count of the edges (a two-way root adds one of length 0). That
+        # refusal is about the caller's lengths, so it is passed on as one; the
+        # options it suggests are not arguments this tool takes. Any other
+        # engine error is not the caller's, and stays a crash.
+        reason = str(exc)
+        if not reason.startswith(LONG_BRANCHES):
+            raise
+        raise ValueError(
+            "IQ-TREE will not simulate along this tree: "
+            f"{reason.split(' detected', 1)[0]}. It refuses a mean branch length "
+            "of 10 substitutions per site or more; lengths in generations or "
+            "years must be rescaled first."
+        ) from exc
     seqs = {nm: str(aln.get_seq(nm)) for nm in aln.names}
     stats = summarise(seqs, moltype)
     return SimulationResult(
