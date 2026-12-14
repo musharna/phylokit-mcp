@@ -18,8 +18,13 @@ refuses everything fails here too.
 Three survivors are equivalent. 42 (`left >= 0`): `left` never drops below 0,
 and at 0 the extra read asks for 0 bytes and gets b"", which ends the loop
 as before. 53 and 54 (reads of 2 MiB): the same bytes arrive in fewer reads.
-Mutant 14 is not a survivor: it opens a FIFO without O_NONBLOCK, so the FIFO
-tests block in `open` and mutmut records a timeout.
+Mutant 14 (`O_RDONLY & _O_NONBLOCK`, which is plain O_RDONLY) was not a
+survivor but a timeout: it opens a FIFO that has no writer without
+O_NONBLOCK, so the FIFO tests blocked in `open` until mutmut's deadline.
+`test_a_fifo_is_opened_without_blocking_and_a_file_with_the_same_flags`
+fails at once on it, naming the open. Under mutmut it is still recorded as a
+timeout: the older FIFO tests here, in test_roots.py and in
+test_file_inputs.py block before this one runs. Either way it is detected.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ import contextlib
 import errno
 import os
 import pwd
+import stat
 from pathlib import Path
 
 import pytest
@@ -167,6 +173,46 @@ def test_what_was_opened_is_refused_whole_by_its_kind_or_its_size(root, monkeypa
             "(the largest alignment the tools accept)."
         ),
     )
+
+
+class _OpenWouldBlockError(Exception):
+    """Raised in place of an open that would wait for a FIFO's writer. Not an
+    OSError, so `_read_inside` cannot turn it into a refusal."""
+
+
+def test_a_fifo_is_opened_without_blocking_and_a_file_with_the_same_flags(
+    root, monkeypatch
+):
+    """Opened for reading without O_NONBLOCK, a FIFO with no writer blocks in
+    `open` forever, and the server is synchronous. `inputs` is given an `os`
+    whose `open` fails at once instead of blocking; every other open goes to
+    the real `os.open`, and the flags each open is given are recorded."""
+    os.mkfifo(root / "fifo")
+    opened: list[tuple[str, int]] = []
+    real_open = os.open
+
+    def open_(path, flags, *args, **kwargs):
+        opened.append((os.fspath(path), flags))
+        is_fifo = os.path.exists(path) and stat.S_ISFIFO(os.stat(path).st_mode)
+        if is_fifo and not flags & os.O_NONBLOCK:
+            raise _OpenWouldBlockError(path)
+        return real_open(path, flags, *args, **kwargs)
+
+    class _Os:
+        open = staticmethod(open_)
+
+        def __getattr__(self, name):
+            return getattr(os, name)
+
+    monkeypatch.setattr(inputs, "os", _Os())
+
+    flags = os.O_RDONLY | os.O_NONBLOCK
+    assert read_path("in.fa", "fasta_path") == ">a\nACGT\n"
+    assert _refusal("fifo") == (
+        InputFileError,
+        f"fasta_path: {_shown('fifo')} is not a regular file; give the path of a file.",
+    )
+    assert opened == [("in.fa", flags), ("fifo", flags)]
 
 
 def test_an_open_that_fails_is_refused_whole_with_its_reason(root):
