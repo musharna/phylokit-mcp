@@ -20,9 +20,11 @@ and at 0 the extra read asks for 0 bytes and gets b"", which ends the loop
 as before. 53 and 54 (reads of 2 MiB): the same bytes arrive in fewer reads.
 Mutant 14 (`O_RDONLY & _O_NONBLOCK`, which is plain O_RDONLY) was not a
 survivor but a timeout: it opens a FIFO that has no writer without
-O_NONBLOCK, so the FIFO tests blocked in `open` until mutmut's deadline. An
-open that would block now fails at once
-(`test_a_fifo_is_opened_without_blocking_and_a_file_with_the_same_flags`).
+O_NONBLOCK, so the FIFO tests blocked in `open` until mutmut's deadline.
+`test_a_fifo_is_opened_without_blocking_and_a_file_with_the_same_flags`
+fails at once on it, naming the open. Under mutmut it is still recorded as a
+timeout: the older FIFO tests here, in test_roots.py and in
+test_file_inputs.py block before this one runs. Either way it is detected.
 """
 
 from __future__ import annotations
