@@ -15,6 +15,15 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 Split = frozenset[str]
 
+# The most taxa two trees may share for `compare_trees`. Each internal edge
+# becomes a set of the taxa below it, so a tree's splits hold up to n^2 / 2
+# names, and the reply lists every differing one. Measured on two caterpillar
+# trees in different orders (every split differs): 1,000 shared taxa took
+# 0.6 s, 174 MB and a 4 MB reply; 6,000 took 18 s and 1.8 GB from a 47 KB
+# input. Pruning a larger tree to the shared taxa is linear (100,000 tips to
+# 200 in 3.5 s), so the cap is on the shared set, not on either tree.
+MAX_SHARED_TAXA = 1000
+
 
 def canonical_splits(tree, tip_names: Iterable[str]) -> set[Split]:
     """The non-trivial unrooted bipartitions of ``tree``.

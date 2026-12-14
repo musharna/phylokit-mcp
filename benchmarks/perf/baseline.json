@@ -45,6 +45,7 @@
    "engine.py:reproducibility": 1,
    "engine.py:threads_pinned": 2,
    "engine.py:validate_seed": 1,
+   "inference.py:_require_finite_parameters": 1,
    "inference.py:build_ml_tree": 1,
    "inference.py:model_moltype": 1,
    "inference.py:require_model_for": 1,
@@ -64,6 +65,7 @@
    "splits.py:splits_to_newick.<locals>.render": 3
   },
   "engine_calls": {
+   "piqtree:Model.__str__": 1,
    "piqtree:StandardDnaModelInstance.model_type": 1,
    "piqtree:build_tree": 21,
    "piqtree:make_model": 1
@@ -94,7 +96,7 @@
    "diagnostics.py:model_choice_is_close": 1,
    "diagnostics.py:thin_information": 1,
    "diagnostics.py:threads_not_pinned": 1,
-   "engine.py:is_integer": 1,
+   "engine.py:is_integer": 2,
    "engine.py:piqtree": 1,
    "engine.py:threads_pinned": 1,
    "engine.py:validate_seed": 1,
@@ -163,6 +165,7 @@
    "engine.py:piqtree": 1,
    "engine.py:threads_pinned": 1,
    "engine.py:validate_seed": 1,
+   "inference.py:_require_finite_parameters": 1,
    "inference.py:model_moltype": 1,
    "newick.py:_raw_tip_labels": 1,
    "newick.py:_raw_tip_labels.<locals>._Recorder": 1,
@@ -173,6 +176,7 @@
    "server.py:simulate_alignment.<locals>.<genexpr>": 6
   },
   "engine_calls": {
+   "piqtree:Model.__str__": 1,
    "piqtree:StandardDnaModelInstance.model_type": 1,
    "piqtree:make_model": 1,
    "piqtree:simulate_alignment": 1

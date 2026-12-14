@@ -12,6 +12,7 @@ winner without its margin is a claim the numbers do not support.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
 
 from .engine import piqtree
@@ -352,15 +353,43 @@ def select_model(
 _MODEL_KIND_TO_MOLTYPE = {"nucleotide": "dna", "protein": "protein"}
 
 
+def _require_finite_parameters(model: str, parsed) -> None:
+    """Refuse a model whose fixed parameters are not all finite numbers.
+
+    piqtree's parser reads each `{...}` value with Python's `float`, which
+    accepts "nan" and "inf", and passes them on. IQ-TREE then aborts the whole
+    process on a NaN rate or state frequency (SIGABRT, measured on piqtree
+    0.8.3): every later call, and every other client, loses the server. The
+    values are read from the string piqtree hands the engine, `str(parsed)`,
+    where every brace group is a comma-separated list of floats.
+    """
+    for group in re.findall(r"\{([^{}]*)\}", str(parsed)):
+        for item in group.split(","):
+            try:
+                finite = math.isfinite(float(item))
+            except ValueError:
+                finite = False
+            if not finite:
+                raise ValueError(
+                    f"Model {model!r} has a parameter {item!r} that is "
+                    "not a finite number. Fixed rates, frequencies and shape "
+                    "parameters must be finite, e.g. 'GTR+G{0.5}'."
+                )
+
+
 def model_moltype(model: str) -> str:
     """The molecule type a substitution model is defined over, per piqtree.
 
     Parsed with piqtree's `make_model`, the same parser the engine call uses, so
     a name it does not know is refused here with its message rather than later.
+    Every tool that passes a model to the engine (`infer_tree` through
+    `require_model_for`, `simulate_alignment` directly) calls this first.
     """
     from piqtree.model import make_model
 
-    kind = make_model(model).submod_type.model_type()
+    parsed = make_model(model)
+    _require_finite_parameters(model, parsed)
+    kind = parsed.submod_type.model_type()
     try:
         return _MODEL_KIND_TO_MOLTYPE[kind]
     except KeyError:

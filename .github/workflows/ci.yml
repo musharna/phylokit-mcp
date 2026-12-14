@@ -70,3 +70,10 @@ jobs:
         # that script the engine say so in their docstrings. Bootstrap
         # replicates dominate the runtime.
         run: uv run pytest -q --durations=10
+
+      # tests/test_fuzz_properties.py skips itself without hypothesis, which is
+      # not a locked dependency: adding it would rewrite uv.lock. `--with`
+      # installs it for this run only, pinned so that the derandomized examples
+      # are the same on every run. The pin is a release at least two weeks old.
+      - name: Property tests (hypothesis, derandomized)
+        run: uv run --with 'hypothesis==6.170.24' pytest -q tests/test_fuzz_properties.py
