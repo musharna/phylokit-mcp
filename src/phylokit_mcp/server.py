@@ -454,6 +454,14 @@ def select_substitution_model(
     engine.validate_seed(seed)
     if criterion not in CRITERIA:
         raise ValueError(f"criterion must be one of {CRITERIA}, got {criterion!r}")
+    # Checked here, before ModelFinder: `select_model` first reads top_n after
+    # every model has been fitted, where a string, None or float was a bare
+    # TypeError. Values below 1 still return the best model alone.
+    if not engine.is_integer(top_n):
+        raise ValueError(
+            "top_n must be an integer (how many ranked models to return), "
+            f"got {top_n!r}."
+        )
     stats = summarise(seqs, sequence_type)
     selection = select_model(
         seqs,

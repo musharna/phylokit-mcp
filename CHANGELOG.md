@@ -23,6 +23,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   engine runs, and IQ-TREE's own long-branch refusal is passed on with its
   mean. Any other engine error is still reported as one.
 
+- **`select_substitution_model` refuses a `top_n` that is not an integer,
+  before ModelFinder runs.** It was first read after every model had been
+  fitted, where None, a string or a float raised a bare `TypeError`. It is now
+  a `ValueError` naming the value; numpy integers are accepted, and values
+  below 1 still return the best model alone. MCP clients were already
+  shielded by the tool schema; Python callers were not.
+
 - **`select_substitution_model` ranks protein models for an alignment
   declared protein, whatever its letters** (#51). piqtree passes IQ-TREE only
   the names and sequences, and IQ-TREE then guessed the type from the
