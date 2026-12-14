@@ -14,6 +14,15 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   MCP client received as `Error executing tool` with no reason. It is now a
   refusal saying the `:` needs a branch length after it.
 
+- **`simulate_alignment` refuses branch lengths IQ-TREE cannot simulate.**
+  An infinite length, or a mean branch length of 10 or more, raised piqtree's
+  `IqTreeError`, which an MCP client received as `Error executing tool`. A
+  negative or NaN length was simulated as 0 while `true_newick` reported the
+  value given, so the returned "true tree" was not the tree simulated. Each
+  is now a refusal: non-finite and negative lengths are named before the
+  engine runs, and IQ-TREE's own long-branch refusal is passed on with its
+  mean. Any other engine error is still reported as one.
+
 - **`select_substitution_model` ranks protein models for an alignment
   declared protein, whatever its letters** (#51). piqtree passes IQ-TREE only
   the names and sequences, and IQ-TREE then guessed the type from the
