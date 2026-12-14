@@ -83,6 +83,7 @@ from .inference import (
 )
 from .newick import parse_newick
 from .splits import (
+    MAX_SHARED_TAXA,
     canonical_splits,
     format_split,
     normalised_robinson_foulds,
@@ -526,6 +527,15 @@ def compare_trees(
             f"Only {len(shared)} shared taxa; at least 4 are needed for an "
             "unrooted tree to have any internal edge to compare."
         )
+    # Before the splits are built: their size, and the reply's, grow with the
+    # square of the shared taxa (see MAX_SHARED_TAXA).
+    if len(shared) > MAX_SHARED_TAXA:
+        raise ValueError(
+            f"The trees share {len(shared)} taxa; compare_trees caps at "
+            f"{MAX_SHARED_TAXA}, because the clades it builds and lists grow "
+            "with the square of that number. Prune both trees to the taxa "
+            "that matter first."
+        )
 
     sa = canonical_splits(
         tree_a.get_sub_tree(shared) if tips_a != shared else tree_a, shared
@@ -780,6 +790,7 @@ def capabilities(include_models: bool = False) -> CapabilitiesResult:
             "max_replicates": MAX_REPLICATES,
             "ufboot_min_replicates": UFBOOT_MIN_REPLICATES,
             "ufboot_max_replicates": UFBOOT_MAX_REPLICATES,
+            "max_compare_shared_taxa": MAX_SHARED_TAXA,
         },
         support_thresholds={
             "supported": WEAK_SUPPORT,
