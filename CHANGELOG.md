@@ -8,6 +8,23 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **A tip keeps the label it was written with.** cogent3 names tree nodes
+  children first and reserves `edge` for unnamed ones, so a tip whose label an
+  internal node took first (`((a,b)c,(c,d),e);`), or a tip named `edge`, came
+  back renamed (`c.2`, `edge.0`). `compare_trees` then reported a taxon the
+  caller never wrote and left the real one out of the comparison, and
+  `simulate_alignment` returned a sequence named after it. The internal node
+  is renamed instead; trees where no tip was renamed are built as before.
+
+- **Text after a Newick tree's closing `;` is refused, not ignored.** The
+  parser stops at that `;`, so `compare_trees` and `simulate_alignment` given
+  two trees in one argument used the first and dropped the second unread.
+  Whitespace and a repeated `;` after the tree are still accepted.
+
+- **A non-numeric support value is refused under the argument's name.**
+  `((a,b)x/y,c,d);` reached the caller as cogent3's bare `ValueError`, which
+  did not say whether `newick_a` or `newick_b` held it.
+
 - **A Newick string that ends in `:` is refused by name.** `compare_trees`
   and `simulate_alignment` given a tree cut off after its last `:` (e.g.
   `((a,b),(c,d)):`) raised a bare `TypeError` from cogent3's parser, which an
