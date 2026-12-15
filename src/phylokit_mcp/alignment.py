@@ -18,20 +18,28 @@ MAX_TAXA = 200
 MAX_SITES = 100_000
 
 MOLTYPES: tuple[str, ...] = ("dna", "protein")
-# States that count toward parsimony signal, per molecule type. Ambiguity codes
-# and gaps are excluded from both: they are not evidence of a shared state.
+# States that count toward parsimony signal, per molecule type, as cogent3
+# stores them (`_as_engine_reads`: upper case, and DNA U already read as T).
+# Ambiguity codes and gaps are excluded from both: they are not evidence of a
+# shared state.
 _INFORMATIVE_STATES = {
-    "dna": set("ACGTU"),
+    "dna": set("ACGT"),
     "protein": set("ACDEFGHIKLMNPQRSTVWY"),
 }
-_NAME_OK = re.compile(r"^[A-Za-z0-9_.\-]+$")
+# `\Z`, not `$`: `$` also matches before a trailing newline, so "a\n" passed.
+# Used with `.match` here and in msa.py, which anchors the start.
+_NAME_OK = re.compile(r"[A-Za-z0-9_.\-]+\Z")
+# Every character cogent3 accepts is ASCII, so a few hundred entries hold all
+# the hits. Unbounded, the cache kept one entry per distinct character any
+# caller ever sent: about a million per molecule type, never released.
+_ACCEPTS_CACHE_SIZE = 1024
 
 
 class AlignmentError(ValueError):
     """Raised when the input cannot support inference, with the reason named."""
 
 
-@functools.cache
+@functools.lru_cache(maxsize=_ACCEPTS_CACHE_SIZE)
 def _accepts(moltype: str, char: str) -> bool:
     """Whether cogent3 accepts `char` in a sequence of `moltype`.
 
@@ -42,6 +50,13 @@ def _accepts(moltype: str, char: str) -> bool:
     a crash. This mirrors what cogent3 does to a sequence on the way in --
     `coerce_to` (case folding, U->T for DNA), then the most degenerate alphabet
     -- so the two cannot drift apart again.
+
+    Membership of that alphabet, not its `is_valid`: `is_valid` maps a byte
+    through `to_indices(validate=False)` and checks only that the result is in
+    range, so a control byte below the alphabet's size passes as an INDEX. A
+    tab was accepted, and cogent3 then stored it as the tenth state (`S` for
+    DNA, `L` for protein): the engine was given a residue the caller never
+    wrote.
     """
     from cogent3 import get_moltype
 
@@ -55,7 +70,24 @@ def _accepts(moltype: str, char: str) -> bool:
         # than raised as the codec's error.
         return False
     coerced = mt.coerce_to(raw) if mt.coerce_to else raw
-    return bool(mt.is_valid(coerced))
+    return coerced.decode("utf8") in mt.most_degen_alphabet()
+
+
+def _as_engine_reads(seqs: dict[str, str], moltype: str) -> dict[str, str]:
+    """Each row as cogent3 stores it for `moltype`: its `coerce_to`, the same
+    step `_accepts` mirrors. For DNA that folds case and reads U as T, so rows
+    differing only in T/U are the same sequence to the engine and must be the
+    same here, or the signal count and duplicate groups describe an alignment
+    the engine never sees. `surrogatepass` keeps any unvalidated character
+    intact: `coerce_to` maps only ASCII bytes.
+    """
+    from cogent3 import get_moltype
+
+    coerce = get_moltype(moltype).coerce_to
+    return {
+        nm: coerce(s.encode("utf8", "surrogatepass")).decode("utf8", "surrogatepass")
+        for nm, s in seqs.items()
+    }
 
 
 def unrecognised_characters(chars: set[str], moltype: str) -> set[str]:
@@ -88,7 +120,9 @@ def parse_fasta(text: str) -> dict[str, str]:
     seqs: dict[str, str] = {}
     name: str | None = None
     chunks: list[str] = []
-    for raw in text.splitlines():
+    # A UTF-8 byte order mark, as Windows editors write one, decodes to U+FEFF
+    # in front of the first '>'. It is an encoding artefact, not content.
+    for raw in text.removeprefix("\ufeff").splitlines():
         line = raw.strip()
         if not line:
             continue
@@ -197,7 +231,7 @@ def require_phylogenetic_signal(seqs: dict[str, str], moltype: str = "dna") -> N
     """
     if parsimony_informative(seqs, moltype) != 0:
         return
-    groups = duplicate_groups(seqs)
+    groups = duplicate_groups(seqs, moltype)
     identical = sum(len(g) for g in groups) == len(seqs) and len(groups) == 1
     detail = (
         f"All {len(seqs)} sequences are identical."
@@ -224,13 +258,13 @@ def parsimony_informative(seqs: dict[str, str], moltype: str = "dna") -> int:
     # protein alignment, so the low-signal guard would refuse valid data while
     # appearing to have measured it.
     states = _INFORMATIVE_STATES[moltype]
-    names = list(seqs)
-    n_sites = len(seqs[names[0]])
+    rows = list(_as_engine_reads(seqs, moltype).values())
+    n_sites = len(rows[0]) if rows else 0
     count = 0
     for i in range(n_sites):
         tally: dict[str, int] = {}
-        for nm in names:
-            ch = seqs[nm][i].upper()
+        for row in rows:
+            ch = row[i]
             if ch in states:
                 tally[ch] = tally.get(ch, 0) + 1
         if sum(1 for v in tally.values() if v >= 2) >= 2:
@@ -238,23 +272,24 @@ def parsimony_informative(seqs: dict[str, str], moltype: str = "dna") -> int:
     return count
 
 
-def duplicate_groups(seqs: dict[str, str]) -> list[list[str]]:
-    """Groups of taxa with byte-identical sequences.
+def duplicate_groups(seqs: dict[str, str], moltype: str = "dna") -> list[list[str]]:
+    """Groups of taxa whose sequences the engine reads as identical: equal
+    after cogent3's coercion for `moltype` (case folded; for DNA, U read as T).
 
     Identical sequences cannot be resolved relative to one another, so any
     branching order the tree shows between them is arbitrary — but it is drawn
     with the same confidence as a real one.
     """
     by_seq: dict[str, list[str]] = {}
-    for nm, s in seqs.items():
-        by_seq.setdefault(s.upper(), []).append(nm)
+    for nm, s in _as_engine_reads(seqs, moltype).items():
+        by_seq.setdefault(s, []).append(nm)
     return sorted(
         (sorted(g) for g in by_seq.values() if len(g) > 1), key=lambda g: g[0]
     )
 
 
 def summarise(seqs: dict[str, str], moltype: str = "dna") -> AlignmentStats:
-    n_sites = len(next(iter(seqs.values())))
+    n_sites = len(next(iter(seqs.values()), ""))
     total = sum(len(s) for s in seqs.values())
     gaps = sum(s.count("-") + s.count("?") for s in seqs.values())
     return AlignmentStats(
@@ -263,7 +298,7 @@ def summarise(seqs: dict[str, str], moltype: str = "dna") -> AlignmentStats:
         moltype=moltype,
         n_parsimony_informative=parsimony_informative(seqs, moltype),
         fraction_gaps=round(gaps / total, 4) if total else 0.0,
-        duplicate_sequences=duplicate_groups(seqs),
+        duplicate_sequences=duplicate_groups(seqs, moltype),
     )
 
 

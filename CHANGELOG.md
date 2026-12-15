@@ -8,6 +8,40 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **A tab or other control character inside a sequence is refused instead
+  of being read as a residue.** The character check asked cogent3's
+  `is_valid`, which reads a byte below the alphabet's size as an alphabet
+  index. So a tab inside a sequence line (`ACGT<tab>ACGT`) passed every
+  check, and the engine received it as `S` (DNA) or `L` (protein); NUL
+  became `T` or `A`. `infer_tree`, `select_substitution_model`,
+  `align_sequences` and `map_positions` returned results for sequences the
+  caller never wrote. Every control character (U+0000 to U+001F) is now
+  refused as unrecognised, by name.
+
+- **DNA `U` is read as `T` when counting signal and duplicates, as the
+  engine reads it.** cogent3 stores DNA `U` as `T`, but the parsimony count
+  treated them as two states and the duplicate check compared raw text. Rows
+  differing only in T/U were reported as informative and as separate
+  duplicate groups. An alignment the engine read as identical sequences was
+  not refused, and `infer_tree` returned a tree for it. `alignment.n_parsimony_informative`,
+  `duplicate_sequences` and the no-signal refusal now describe the alignment
+  the engine receives. `alignment.duplicate_groups` takes an optional
+  `moltype` (default `"dna"`).
+
+- **A FASTA file that starts with a UTF-8 byte order mark is read.** A file
+  saved with a BOM, as Windows editors write it, was refused with "does not
+  look like FASTA".
+
+- **Smaller fixes in `alignment.py`.**
+  - A taxon name ending in a newline no longer passes the Newick-safe name
+    check: the pattern ended in `$`, which matches before a final newline.
+    This was reachable only from Python, because the FASTA reader splits
+    names on whitespace.
+  - `summarise({})` and `parsimony_informative({})` no longer leak
+    `StopIteration` and `IndexError`; they return zeros.
+  - The per-character cache is bounded. It used to keep one entry for every
+    distinct character any caller sent, for the life of the server process.
+
 - **A Newick string that ends in `:` is refused by name.** `compare_trees`
   and `simulate_alignment` given a tree cut off after its last `:` (e.g.
   `((a,b),(c,d)):`) raised a bare `TypeError` from cogent3's parser, which an
