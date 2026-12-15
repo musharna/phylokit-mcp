@@ -112,6 +112,27 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   The message still gives whole seconds, now rounded once from the
   unrounded time, so 1.46 s reads "1 s" where it read "2 s".
 
+- **MAFFT's 600 s cap now stops MAFFT, not only its launcher.** `mafft` is a
+  shell script that runs the aligner as a child process. The cap killed the
+  script alone, so the aligner kept running with no parent after
+  `align_sequences` or `map_positions(aligned=false)` had already refused,
+  and MAFFT's scratch directory, which holds a copy of every input sequence,
+  was left in `$TMPDIR` after every timeout. MAFFT now runs in a process
+  group of its own that is killed whole on the timeout or any other
+  interruption, and its scratch directory is created inside the server's
+  private temporary directory, which is removed after every call.
+
+- **A `mafft` on PATH that cannot run is reported by `capabilities`.** A
+  script whose interpreter was missing raised `FileNotFoundError`, and
+  output that was not UTF-8 raised `UnicodeDecodeError`; either one made
+  `capabilities` fail as a whole instead of filling `aligner_error`. Both
+  are now an `aligner_error` there, and a MAFFT failure in `align_sequences`.
+
+- **`align_sequences` keeps sequence names longer than 245 characters.**
+  MAFFT truncates long names, so input the tree tools accept failed with
+  "names or order were not preserved". MAFFT is now given numbered records
+  and the names are restored by position.
+
 ## [0.10.0] — 2026-11-15
 
 ### Added
