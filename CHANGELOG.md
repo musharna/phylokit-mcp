@@ -8,6 +8,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **`thin_information` is silent for a bootstrap result with no clade.**
+  `diagnostics.collect` read a result's missing weakest support (`None`, no
+  clade at all) as 0.0, so the advisory fired and said "at least one clade
+  is unsupported" about a tree with none, against this changelog's own
+  promise that it is suppressed whenever no clade is unsupported. No tool
+  builds such a result (IQ-TREE returns a binary tree, which has a clade at
+  four taxa); Python callers of `collect` could.
+
 - **A Newick string that ends in `:` is refused by name.** `compare_trees`
   and `simulate_alignment` given a tree cut off after its last `:` (e.g.
   `((a,b),(c,d)):`) raised a bare `TypeError` from cogent3's parser, which an
