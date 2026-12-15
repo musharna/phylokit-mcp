@@ -8,6 +8,32 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **`select_substitution_model` ranks by AICc as IQ-TREE does where AICc is
+  undefined.** A model with n-1 or more free parameters (branch lengths count,
+  so this is any short alignment of many taxa) was ranked under
+  `criterion="AICc"` by its AIC, with no correction at all, so the most
+  parameter-rich models won: on 12 taxa x 30 sites the AICc winner was
+  GTR+F+ASC, 29 parameters, where IQ-TREE's ModelFinder chose JC+ASC. Such a
+  model is now ranked by IQ-TREE's own value, AIC + 2k(k+1)/max(n-k-1, 1), so
+  `best_by_criterion["AICc"]`, the deltas and `indistinguishable_from_best`
+  agree with the engine. Its reported `aicc` is still `null`.
+
+- **A fixed gamma shape or free-rate weight IQ-TREE would not use as given is
+  refused.** `infer_tree` and `simulate_alignment` passed every finite value
+  on, and IQ-TREE estimated a shape of 0 or less instead of fixing it (the
+  result still named the model as written, e.g. `JC+G{-1}`), fitted a shape
+  below 0.02 as 0.02, fitted a negative free-rate weight as a negative share
+  of the sites, and on a very large shape (1e15 and up, measured) ran for
+  minutes while holding the server's engine lock. A gamma shape must now be
+  between 0.02 and 1e10, and free-rate weights and rates 0 or more; `+G` with
+  no value still estimates the shape.
+
+- **`select_substitution_model` checks `models` before ModelFinder runs.** A
+  non-string entry or a non-list was first read after every model had been
+  fitted, as a bare `TypeError`, and a bare string was split into letters.
+  Each is now a `ValueError` naming the value, raised before the engine.
+  MCP clients were shielded by the tool schema; Python callers were not.
+
 - **A Newick string that ends in `:` is refused by name.** `compare_trees`
   and `simulate_alignment` given a tree cut off after its last `:` (e.g.
   `((a,b),(c,d)):`) raised a bare `TypeError` from cogent3's parser, which an
