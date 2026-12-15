@@ -70,6 +70,7 @@ def _run(args: list[str], *, cwd=None, env=None) -> subprocess.CompletedProcess:
     """The console script to completion, stdin at EOF."""
     return subprocess.run(
         [str(SCRIPT), *args],
+        check=False,  # the exit status is what is under test
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -83,7 +84,8 @@ class _Session:
     """A real server over stdio. `exited` is set if it ended before serving."""
 
     def __init__(self, args: list[str], *, cwd, env=None) -> None:
-        self.err = tempfile.TemporaryFile(mode="w+")
+        # Owned by the session and closed in close(): it outlives this call.
+        self.err = tempfile.TemporaryFile(mode="w+")  # noqa: SIM115
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "phylokit_mcp.server", *args],
             stdin=subprocess.PIPE,
