@@ -172,6 +172,8 @@
    "newick.py:_raw_tip_labels.<locals>._Recorder.create_edge": 9,
    "newick.py:parse_newick": 1,
    "newick.py:parse_newick.<locals>.<genexpr>": 2,
+   "server.py:_refuse_unreadable_tip_labels": 1,
+   "server.py:_refuse_unreadable_tip_labels.<locals>.<genexpr>": 2,
    "server.py:simulate_alignment": 1,
    "server.py:simulate_alignment.<locals>.<genexpr>": 6
   },
