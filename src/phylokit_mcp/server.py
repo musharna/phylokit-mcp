@@ -34,6 +34,7 @@ import functools
 import inspect
 import math
 import os
+import re
 import threading
 import time
 import typing
@@ -483,9 +484,67 @@ def select_substitution_model(
     )
 
 
+# The characters that end an unquoted label in cogent3's Newick tokeniser.
+_NEWICK_DELIMITERS = "\n[]():,;"
+
+
+def _split_trees(text: str) -> list[str]:
+    """The text before, between and after the `;`s that end trees, as written.
+
+    A `;` inside a quoted label (`'a;b'`, `"a;b"`) or a `[comment]` does not
+    end a tree. This reads quotes and brackets the way cogent3's tokeniser
+    does, so a text it parses as one tree inline is one tree here too
+    (`tests/test_two_trees_quoting.py` compares the two on generated text):
+    a quote opens a label only where a label starts, so `a'b` is a label
+    with a quote in it; a doubled quote inside a label is an escaped quote;
+    quotes inside a comment, and brackets inside a quoted label, open nothing.
+    The tokeniser holds a comment's text as a label: one with any text in it
+    is complete at `]`, but an empty `[]` leaves an empty label open, which
+    only a delimiter after some text completes. While it is open, a quote is
+    part of it and opens nothing.
+    """
+    # The tokeniser's unquoted label: not started, open but empty, or holding
+    # text (which the next delimiter completes).
+    none, empty, held = 0, 1, 2
+    pieces: list[str] = []
+    start, quote, in_comment, comment_empty, label = 0, "", False, False, none
+    for i, ch in enumerate(text):
+        if in_comment:
+            if ch == "]":
+                in_comment, label = False, empty if comment_empty else none
+            comment_empty = False
+        elif quote:
+            # A doubled quote closes the label and reopens it at once, which
+            # is the state an escaped quote character leaves.
+            if ch == quote:
+                quote = ""
+        elif ch in _NEWICK_DELIMITERS:
+            if label == held:
+                label = none
+            if ch == "[":
+                in_comment, comment_empty = True, True
+            elif ch == ";":
+                pieces.append(text[start:i])
+                start = i + 1
+        elif label != none:
+            label = held
+        elif ch in "'\"":
+            quote = ch
+        elif not ch.isspace():
+            label = held
+    if quote or in_comment:
+        what = "a quoted label" if quote else "a [comment]"
+        raise ValueError(
+            f"trees_path ends inside {what}: a quote or bracket opened in the "
+            "file is never closed, so where each tree ends cannot be read."
+        )
+    pieces.append(text[start:])
+    return pieces
+
+
 def _two_trees(text: str) -> tuple[str, str]:
     """The two Newick trees in a `trees_path` file, A then B."""
-    trees = [t.strip() + ";" for t in text.split(";") if t.strip()]
+    trees = [t.strip() + ";" for t in _split_trees(text) if t.strip()]
     if len(trees) != 2:
         raise ValueError(
             f"trees_path must hold exactly two Newick trees (each ending in ';'), "
@@ -569,6 +628,46 @@ def compare_trees(
     )
 
 
+# How IQ-TREE reads a tip label in the tree piqtree hands it as Newick text
+# (piqtree 0.8.3; every ASCII character is measured against the engine by
+# tests/test_simulate_tip_labels.py). It keeps letters, digits and `_-./|`, and
+# reads any other printable character as `_`, except the ones below: there its
+# tree reader fails (whitespace, control and non-ASCII characters, `():;[]`)
+# or reads one label as two (`,`).
+_IQTREE_RENAMES = re.compile(r"[^A-Za-z0-9_\-./|]")
+_IQTREE_CANNOT_READ = re.compile(r"[\x00-\x20(),:;\[\]]|[^\x00-\x7f]")
+
+
+def _refuse_unreadable_tip_labels(tips: list[str]) -> None:
+    """Refuse tip labels whose sequences IQ-TREE would not return one apiece.
+
+    A label it cannot read fails the engine call (an IqTreeError, a masked
+    crash) or splits the tip in two (`'a,b'`: five rows for a four-tip tree).
+    Labels it renames to the same name (`a+b`, `a#b`, `a_b`) come back as one
+    row, so the alignment silently holds fewer sequences than the tree. In
+    both cases `true_newick` would name tips the alignment was not simulated
+    on. A label renamed without colliding is passed on as before.
+    """
+    unreadable = sorted(t for t in tips if _IQTREE_CANNOT_READ.search(t))
+    if unreadable:
+        raise ValueError(
+            f"Tip label(s) {unreadable[:8]} cannot be passed to IQ-TREE: its tree "
+            "reader stops at, or splits a label on, whitespace, control "
+            "characters, non-ASCII characters and any of ( ) , : ; [ ]. Rename "
+            "those tips; letters, digits and _ - . / | are kept as written."
+        )
+    as_read: dict[str, list[str]] = {}
+    for t in tips:
+        as_read.setdefault(_IQTREE_RENAMES.sub("_", t), []).append(t)
+    merged = sorted(t for group in as_read.values() if len(group) > 1 for t in group)
+    if merged:
+        raise ValueError(
+            "IQ-TREE reads any character other than letters, digits and _ - . / | "
+            "as '_', so these tip labels would become one name and all but one of "
+            f"their sequences would be lost: {merged[:8]}. Rename them apart."
+        )
+
+
 def simulate_alignment(
     newick: str, model: str = "JC", length: int = 500, seed: int = 1
 ) -> SimulationResult:
@@ -605,6 +704,7 @@ def simulate_alignment(
             f"{aln_mod.MIN_TAXA}-{aln_mod.MAX_TAXA}, the same range infer_tree "
             "accepts, so that its output can be fed straight back in."
         )
+    _refuse_unreadable_tip_labels(tips)
     missing = [
         e.name for e in tree.get_edge_vector(include_root=False) if e.length is None
     ]
@@ -726,6 +826,14 @@ def align_sequences(
         )
     lengths = [len(s) for s in seqs.values()]
     text = "".join(f">{nm}\n{s}\n" for nm, s in aligned.items())
+    # Every step that can fail runs before the file is created. `mafft_version`
+    # is a second subprocess, and when it ran after the write a failure left
+    # the file behind, so the same call retried was refused as "already exists".
+    aligner = {
+        "name": "MAFFT",
+        "version": msa.mafft_version(),
+        "options": msa.mafft_args(sequence_type),
+    }
     written = None if out_path is None else write_new_file(out_path, text, "out_path")
     return AlignResult(
         fasta=None if written else text,
@@ -733,11 +841,7 @@ def align_sequences(
         alignment=stats.__dict__,  # type: ignore[typeddict-item]
         sequence_type=sequence_type,
         input_lengths={"min": min(lengths), "max": max(lengths)},
-        engine={
-            "name": "MAFFT",
-            "version": msa.mafft_version(),
-            "options": msa.mafft_args(sequence_type),
-        },
+        engine=aligner,
         ready_for_infer_tree=ready,
         warnings=warnings,
     )
@@ -860,9 +964,29 @@ def capabilities(include_models: bool = False) -> CapabilitiesResult:
 # One tool call at a time per process; see the module docstring.
 _ENGINE_LOCK = threading.Lock()
 
+
+def _heartbeat_interval(raw: str) -> float:
+    """`PHYLOKIT_HEARTBEAT_S` as seconds, refused at start if `join` cannot wait it.
+
+    `float` reads "nan", "inf" and "1e300", and `_with_heartbeat`'s
+    `worker.join(HEARTBEAT_S)` raises on each (ValueError, OverflowError) on
+    the caller's thread after the helper thread has taken the engine lock: so
+    every call failed while its engine work ran on unwatched. 0 or less, -inf
+    included, is read as given: `_with_heartbeat` sends no beats for it.
+    """
+    value = float(raw)
+    if math.isnan(value) or value > threading.TIMEOUT_MAX:
+        raise ValueError(
+            "PHYLOKIT_HEARTBEAT_S must be a number of seconds, at most "
+            f"{threading.TIMEOUT_MAX:.0f}, or 0 or less to send no heartbeat; "
+            f"got {raw!r}."
+        )
+    return value
+
+
 # Seconds between progress notifications. Well under any client idle timeout
 # worth having; the env override exists for the protocol test.
-HEARTBEAT_S = float(os.environ.get("PHYLOKIT_HEARTBEAT_S", "15"))
+HEARTBEAT_S = _heartbeat_interval(os.environ.get("PHYLOKIT_HEARTBEAT_S", "15"))
 
 
 def _with_heartbeat(call, ctx: Context | None, name: str):
