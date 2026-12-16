@@ -19,10 +19,12 @@ the call costs, in one of three units, all deterministic on any host:
 Every test also checks the exact result of the legitimate path at scale, so a
 bound cannot pass by refusing or truncating the work it measures.
 
-Tests marked `xfail(strict=True)` reproduce a defect in the current source.
-Each fails on its LAST assertion, the bound, after the exact-value checks have
-passed; a fix makes it XPASS, which strict mode reports, and the mark then
-comes off.
+Tests marked `xfail(strict=True, raises=AssertionError)` reproduce a defect
+in the current source. Each holds one assertion, the bound; its exact-value
+checks live in a plain sibling test over the same measurements (a shared
+module fixture), so a regression there fails visibly instead of being
+absorbed as the known defect. A fix makes the bound XPASS, which strict mode
+reports, and the mark then comes off.
 
 Memory is measured on the function at fault with inline text rather than
 through `read_path`. Without configured roots, `read_path` calls
@@ -107,7 +109,7 @@ def _peak_bytes(fn, *args, **kwargs):
             tracemalloc.stop()
 
 
-def _count_nodes_built(monkeypatch, fn, *args, **kwargs):
+def _count_nodes_built(fn, *args, **kwargs):
     """cogent3 tree nodes constructed while `fn` runs, and what it returned or
     raised. Every tree the tools hold is built from these, by `make_tree` and
     by the recording builder in `newick._raw_tip_labels` alike."""
@@ -121,14 +123,12 @@ def _count_nodes_built(monkeypatch, fn, *args, **kwargs):
         built += 1
         return original(self, *a, **k)
 
-    monkeypatch.setattr(PhyloNode, "__init__", counting_init)
-    try:
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(PhyloNode, "__init__", counting_init)
         try:
             outcome = fn(*args, **kwargs)
         except Exception as exc:  # noqa: BLE001 - returned for the caller to assert on
             outcome = exc
-    finally:
-        monkeypatch.setattr(PhyloNode, "__init__", original)
     return built, outcome
 
 
@@ -175,28 +175,45 @@ def _caterpillar_splits(order: list[str]) -> set[frozenset[str]]:
 
 # --------------------------------------------------------------------------
 # Defects
+#
+# Each defect is three pieces. A module-scoped fixture takes every measurement
+# once and asserts nothing; if a call it makes crashes, both tests that use it
+# ERROR rather than xfail. A plain test holds every exact-value check, refusal
+# check and control on the instrument. The strict xfail holds ONE assertion,
+# the bound, and is marked `raises=AssertionError`, so anything but that
+# assertion failing is reported as a failure, not absorbed as the known defect.
+
+_DEFECT = {"strict": True, "raises": AssertionError}
+
+_FOUR = "((a,b),(c,d));"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "compare_trees work grows with the SQUARE of redundant bracket depth: "
-        "canonical_splits walks every edge's whole subtree (splits.py:52)"
-    ),
-)
-def test_redundant_brackets_cost_compare_trees_work_linear_in_their_depth():
-    """Wrapping four tips in D redundant brackets adds D single-child edges.
-    None of them is a split, but `canonical_splits` collects `edge.tips()` for
-    each, and cogent3 finds the tips by walking the edge's whole subtree: work
-    sum(D - k) = D^2 / 2 node visits for a 2D + 8 character input.
-    `MAX_SHARED_TAXA` caps taxa, not edges, so nothing bounds D.
+@pytest.fixture(scope="module")
+def redundant_brackets_work():
+    """Steps for compare_trees on D = 600 and 1,200 redundant brackets, and on
+    the pruning path (a star of 2,000 and 4,000 extra tips) as the metric's
+    linear reference. Warm-up first: imports and caches are paid once."""
+    server.compare_trees(_redundant_brackets(10), _FOUR)
+    server.compare_trees(_star_with_extra_tips(10), _FOUR)
+    return {
+        "deep": [
+            _steps_executed(server.compare_trees, _redundant_brackets(d), _FOUR)
+            for d in (600, 1200)
+        ],
+        "star": [
+            _steps_executed(server.compare_trees, _star_with_extra_tips(n), _FOUR)
+            for n in (2000, 4000)
+        ],
+    }
 
-    Measured on this host, for scale only (the test reads no clock): D=10,000
-    (20 KB) took 4.2 s and D=50,000 (100 KB) took 104 s, holding
-    `_ENGINE_LOCK` throughout, so every other call queued behind it.
-    """
-    four = "((a,b),(c,d));"
-    expected_vs_four = {
+
+def test_redundant_brackets_compare_exactly_and_the_metric_reads_linear_as_two(
+    redundant_brackets_work,
+):
+    """The valid path behind the bound below, exact at both sizes measured,
+    and the step counter reading about 2 on a path the source states is
+    linear (pruning a larger tree to the shared taxa)."""
+    expected = {
         "robinson_foulds": 1,
         "normalised_robinson_foulds": 1.0,
         "identical_topology": False,
@@ -206,67 +223,74 @@ def test_redundant_brackets_cost_compare_trees_work_linear_in_their_depth():
         "shared_taxa": 4,
         "warnings": [],
     }
-    # Warm-up: imports and caches are paid once, before anything is counted.
-    server.compare_trees(_redundant_brackets(10), four)
-    server.compare_trees(_star_with_extra_tips(10), four)
-
-    # Positive control: the legitimate path, exact, at both sizes measured.
-    lines_d, result_d = _steps_executed(
-        server.compare_trees, _redundant_brackets(600), four
-    )
-    lines_2d, result_2d = _steps_executed(
-        server.compare_trees, _redundant_brackets(1200), four
-    )
-    assert result_d == expected_vs_four
-    assert result_2d == expected_vs_four
+    (_, result_d), (_, result_2d) = redundant_brackets_work["deep"]
+    assert result_d == expected
+    assert result_2d == expected
     # The trees really are D levels deep: the brackets were not collapsed.
     edges = parse_newick(_redundant_brackets(600)).get_edge_vector(include_root=False)
     assert len(edges) == 600 - 1 + 4
 
-    # Control on the metric: a path the module docstring states is linear
-    # (pruning a larger tree to the shared taxa) reads about 2 when doubled.
-    star_d, star_result = _steps_executed(
-        server.compare_trees, _star_with_extra_tips(2000), four
-    )
-    star_2d, _ = _steps_executed(
-        server.compare_trees, _star_with_extra_tips(4000), four
-    )
+    (star_d, star_result), (star_2d, _) = redundant_brackets_work["star"]
     assert star_result["robinson_foulds"] == 1
     assert star_result["shared_taxa"] == 4
     assert star_result["warnings"][0]["only_in_a"] == sorted(
         f"x{i}" for i in range(2000)
     )
-    assert star_2d / star_d <= 2.5
-
-    # The defect: doubling the depth should about double the work. It is
-    # about 3.5x at these sizes (4x in the limit).
-    assert lines_2d / lines_d <= 2.5, (lines_d, lines_2d, lines_2d / lines_d)
+    assert 1.8 <= star_2d / star_d <= 2.5, (star_d, star_2d)
 
 
 @pytest.mark.xfail(
-    strict=True,
+    **_DEFECT,
     reason=(
-        "_two_trees materialises every ';'-separated piece before counting to "
-        "two: a refused trees_path costs ~35x its size (server.py:488)"
+        "compare_trees work grows with the SQUARE of redundant bracket depth: "
+        "canonical_splits walks every edge's whole subtree (splits.py:52)"
     ),
 )
-def test_a_trees_file_with_many_trees_is_refused_within_a_memory_bound(tmp_path):
-    """`compare_trees(trees_path=...)` refuses any file not holding exactly two
-    trees. `_two_trees` decides that by splitting the whole text at every ';',
-    stripping every piece and appending ';' to every non-empty one, and only
-    then comparing the count with 2. A 900 KB file of 300,000 trees peaks at
-    about 31 MB; at the 32 MiB input cap that is over a gigabyte, to say "found
-    N". Counting needs at most three pieces.
+def test_redundant_brackets_cost_compare_trees_work_linear_in_their_depth(
+    redundant_brackets_work,
+):
+    """Wrapping four tips in D redundant brackets adds D single-child edges.
+    None of them is a split, but `canonical_splits` collects `edge.tips()` for
+    each, and cogent3 finds the tips by walking the edge's whole subtree: work
+    sum(D - k) = D^2 / 2 node visits for a 2D + 8 character input.
+    `MAX_SHARED_TAXA` caps taxa, not edges, so nothing bounds D.
+
+    Measured on this host, for scale only (the test reads no clock): D=10,000
+    (20 KB) took 4.2 s and D=50,000 (100 KB) took 104 s, holding
+    `_ENGINE_LOCK` throughout, so every other call queued behind it.
+
+    Doubling the depth should about double the work. It is about 3.7x at these
+    sizes (4x in the limit).
     """
-    many = "ab;" * 300_000
+    (steps_d, _), (steps_2d, _) = redundant_brackets_work["deep"]
+    assert steps_2d / steps_d <= 2.5, (steps_d, steps_2d, steps_2d / steps_d)
+
+
+_MANY_TREES = "ab;" * 300_000
+
+
+@pytest.fixture(scope="module")
+def two_trees_memory():
+    """`_two_trees`' peak on two long trees, and on 300,000 short ones."""
     two_long = (
         "(" + ",".join(f"t{i}" for i in range(70_000)) + ");\n"
         "(" + ",".join(f"u{i}" for i in range(70_000)) + ");\n"
     )
+    return {
+        "two_long": two_long,
+        "valid": _peak_bytes(server._two_trees, two_long),
+        "refused": _peak_bytes(server._two_trees, _MANY_TREES),
+    }
 
-    # Real file, real tool: the refusal's text, and the valid path beside it.
+
+def test_a_trees_file_is_split_exactly_and_many_trees_are_refused(
+    tmp_path, two_trees_memory
+):
+    """The valid path and the refusal behind the bound below: real files
+    through the real tool, then `_two_trees`' own outputs as measured, with
+    the valid split inside the bound the refusal is held to."""
     refused = tmp_path / "many.nwk"
-    refused.write_text(many, encoding="utf-8")
+    refused.write_text(_MANY_TREES, encoding="utf-8")
     # The count at the end is today's wording; a refusal that stops counting at
     # three cannot report 300000, so only the stable part is pinned.
     with pytest.raises(ValueError) as caught:
@@ -289,28 +313,97 @@ def test_a_trees_file_with_many_trees_is_refused_within_a_memory_bound(tmp_path)
         "warnings": [],
     }
 
-    # Positive control on the bound: two trees of about the same total size.
-    peak_ok, trees = _peak_bytes(server._two_trees, two_long)
+    two_long = two_trees_memory["two_long"]
+    peak_ok, trees = two_trees_memory["valid"]
     first, second = two_long.split("\n")[:2]
     assert trees == (first, second)
-    assert peak_ok <= 4 * len(two_long)
+    assert peak_ok <= 4 * len(two_long), (peak_ok, peak_ok / len(two_long))
 
-    # The defect: the refusal should cost no more than the valid split.
-    peak_refused, outcome = _peak_bytes(server._two_trees, many)
+    _, outcome = two_trees_memory["refused"]
     assert type(outcome) is ValueError
     assert str(outcome).startswith("trees_path must hold exactly two Newick trees")
-    assert peak_refused <= 4 * len(many), (peak_refused, peak_refused / len(many))
 
 
 @pytest.mark.xfail(
-    strict=True,
+    **_DEFECT,
+    reason=(
+        "_two_trees materialises every ';'-separated piece before counting to "
+        "two: a refused trees_path costs ~35x its size (server.py:488)"
+    ),
+)
+def test_a_trees_file_with_many_trees_is_refused_within_a_memory_bound(
+    two_trees_memory,
+):
+    """`compare_trees(trees_path=...)` refuses any file not holding exactly two
+    trees. `_two_trees` decides that by splitting the whole text at every ';',
+    stripping every piece and appending ';' to every non-empty one, and only
+    then comparing the count with 2. A 900 KB file of 300,000 trees peaks at
+    about 31 MB; at the 32 MiB input cap that is over a gigabyte, to say "found
+    N". Counting needs at most three pieces, so the refusal should cost no
+    more than the valid split does.
+    """
+    peak_refused, _ = two_trees_memory["refused"]
+    assert peak_refused <= 4 * len(_MANY_TREES), (
+        peak_refused,
+        peak_refused / len(_MANY_TREES),
+    )
+
+
+_FAR_PAST_THE_TIP_CAP = (10 * MAX_TAXA, 20 * MAX_TAXA)
+
+
+@pytest.fixture(scope="module")
+def simulate_nodes_built():
+    """Nodes built by simulate_alignment at the tip cap (through the real
+    engine), one past it, and 10x and 20x past it."""
+
+    def tree(n_tips: int) -> str:
+        return _caterpillar([f"t{i}" for i in range(n_tips)], length=0.05)
+
+    out = {
+        "at_cap": _count_nodes_built(
+            server.simulate_alignment, tree(MAX_TAXA), length=12, seed=3
+        )
+    }
+    for n_tips in (MAX_TAXA + 1, *_FAR_PAST_THE_TIP_CAP):
+        out[n_tips] = _count_nodes_built(server.simulate_alignment, tree(n_tips))
+    return out
+
+
+def test_simulate_alignment_takes_a_tree_at_the_tip_cap_and_refuses_past_it(
+    simulate_nodes_built,
+):
+    """The valid path behind the bound below, through the real engine: a fully
+    nested 200-tip caterpillar simulates, every tip a row of the asked length.
+    Every tree past the cap is refused, naming the range."""
+    built_at_cap, result = simulate_nodes_built["at_cap"]
+    assert isinstance(result, dict), result
+    lines = result["fasta"].splitlines()
+    rows = dict(zip(lines[0::2], lines[1::2], strict=True))
+    assert sorted(rows) == sorted(f">t{i}" for i in range(MAX_TAXA))
+    assert {len(s) for s in rows.values()} == {12}
+    assert result["alignment"]["n_taxa"] == MAX_TAXA
+    assert result["alignment"]["n_sites"] == 12
+    # The counter sees both of parse_newick's builds: 2 x (2n - 1) nodes.
+    assert built_at_cap >= 2 * (2 * MAX_TAXA - 1)
+
+    # Today's text names the count; a refusal made before the tree is built
+    # may word it differently, so the range is what is pinned.
+    for n_tips in (MAX_TAXA + 1, *_FAR_PAST_THE_TIP_CAP):
+        _, refused = simulate_nodes_built[n_tips]
+        assert type(refused) is ValueError, (n_tips, refused)
+        assert "4-200" in str(refused)
+
+
+@pytest.mark.xfail(
+    **_DEFECT,
     reason=(
         "simulate_alignment builds the whole tree, twice, before refusing more "
         "than MAX_TAXA tips: 4 nodes per tip, unbounded (server.py:600-602)"
     ),
 )
 def test_simulate_alignment_refuses_a_tree_past_the_tip_cap_without_building_it(
-    monkeypatch,
+    simulate_nodes_built,
 ):
     """`simulate_alignment` takes 4-200 tips, and counts them by parsing the
     whole tree (`parse_newick`: `make_tree`, then `_raw_tip_labels` builds it
@@ -318,71 +411,20 @@ def test_simulate_alignment_refuses_a_tree_past_the_tip_cap_without_building_it(
     to say "takes 4-200". Measured for scale: a 50,000-tip star (330 KB)
     peaked at 50 MB and its refusal took seconds under `_ENGINE_LOCK`. The
     nodes a refusal builds should not depend on how far past the cap the input
-    goes.
+    goes: no more than one just past it.
     """
-    names = [f"t{i}" for i in range(MAX_TAXA)]
-
-    # Positive control at the cap, through the real engine: a fully nested
-    # 200-tip caterpillar simulates, with every tip a row of the asked length.
-    built_at_cap, result = _count_nodes_built(
-        monkeypatch,
-        server.simulate_alignment,
-        _caterpillar(names, length=0.05),
-        length=12,
-        seed=3,
-    )
-    assert isinstance(result, dict), result
-    rows = dict(
-        zip(
-            result["fasta"].splitlines()[0::2],
-            result["fasta"].splitlines()[1::2],
-            strict=True,
-        )
-    )
-    assert sorted(rows) == sorted(f">{n}" for n in names)
-    assert {len(s) for s in rows.values()} == {12}
-    assert result["alignment"]["n_taxa"] == MAX_TAXA
-    assert result["alignment"]["n_sites"] == 12
-    assert built_at_cap > 0  # the counter sees the parser's nodes
-
-    # One past the cap: refused. Today's text names the count; a refusal made
-    # before the tree is built may word it differently, so the range is pinned.
-    over = [f"t{i}" for i in range(MAX_TAXA + 1)]
-    built_one_over, refused = _count_nodes_built(
-        monkeypatch, server.simulate_alignment, _caterpillar(over, length=0.05)
-    )
-    assert type(refused) is ValueError
-    assert "4-200" in str(refused)
-
-    # The defect: far past the cap, the refusal builds the whole tree twice.
-    built = {}
-    for n_tips in (10 * MAX_TAXA, 20 * MAX_TAXA):
-        tree = _caterpillar([f"t{i}" for i in range(n_tips)], length=0.05)
-        built[n_tips], outcome = _count_nodes_built(
-            monkeypatch, server.simulate_alignment, tree
-        )
-        assert type(outcome) is ValueError
-        assert "4-200" in str(outcome)
-    assert max(built.values()) <= built_one_over, (built_one_over, built)
+    built_one_over, _ = simulate_nodes_built[MAX_TAXA + 1]
+    built_far = {n: simulate_nodes_built[n][0] for n in _FAR_PAST_THE_TIP_CAP}
+    assert max(built_far.values()) <= built_one_over, (built_one_over, built_far)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "parse_fasta builds every record before validate refuses more than "
-        "MAX_TAXA: a refused 100,000-record input costs ~16x its size "
-        "(alignment.py:91, refused at :129)"
-    ),
-)
-def test_too_many_sequences_are_refused_within_a_memory_bound():
-    """The tree tools take at most 200 sequences, and refuse more in
-    `validate`. By then `parse_fasta` has split the whole text into lines and
-    built a dict entry for every record. A 990 KB FASTA of 100,000 one-residue
-    records peaks at about 16 MB to say "caps at 200"; at the 32 MiB input cap
-    that is over half a gigabyte. A valid 200-taxon alignment of about the same
-    size peaks under 3x its size: it is the refusal, not the parse, that is
-    out of proportion.
-    """
+_TOO_MANY_RECORDS = "".join(f">n{i}\nA\n" for i in range(100_000))
+
+
+@pytest.fixture(scope="module")
+def load_memory():
+    """`_load`'s peak on a valid 200 x 4,000 alignment, and infer_tree's on a
+    100,000-record FASTA of about the same size."""
     rng = random.Random(7)
     rows = {
         f"t{i}": "".join(rng.choice("ACGT") for _ in range(4000))
@@ -392,22 +434,50 @@ def test_too_many_sequences_are_refused_within_a_memory_bound():
         f">{nm}\n" + "\n".join(s[j : j + 60] for j in range(0, len(s), 60)) + "\n"
         for nm, s in rows.items()
     )
-    too_many = "".join(f">n{i}\nA\n" for i in range(100_000))
+    return {
+        "rows": rows,
+        "valid_text": valid,
+        "valid": _peak_bytes(server._load, valid),
+        "refused": _peak_bytes(server.infer_tree, fasta=_TOO_MANY_RECORDS),
+    }
 
-    # Positive control: the valid alignment at about the same size, exact.
-    peak_ok, loaded = _peak_bytes(server._load, valid)
-    assert loaded == rows
+
+def test_a_cap_sized_alignment_loads_exactly_and_too_many_records_are_refused(
+    load_memory,
+):
+    """The valid path behind the bound below, exact and inside the bound the
+    refusal is held to, and the refusal itself, through the real tool."""
+    peak_ok, loaded = load_memory["valid"]
+    assert loaded == load_memory["rows"]
+    valid = load_memory["valid_text"]
     assert peak_ok <= 4 * len(valid), (peak_ok, peak_ok / len(valid))
 
-    # The refusal is the right one, through the real tool.
-    peak_refused, outcome = _peak_bytes(server.infer_tree, fasta=too_many)
+    _, outcome = load_memory["refused"]
     assert type(outcome) is AlignmentError
     assert f"caps at {MAX_TAXA}" in str(outcome)
 
-    # The defect: the refusal should cost no more than the valid parse.
-    assert peak_refused <= 4 * len(too_many), (
+
+@pytest.mark.xfail(
+    **_DEFECT,
+    reason=(
+        "parse_fasta builds every record before validate refuses more than "
+        "MAX_TAXA: a refused 100,000-record input costs ~16x its size "
+        "(alignment.py:91, refused at :129)"
+    ),
+)
+def test_too_many_sequences_are_refused_within_a_memory_bound(load_memory):
+    """The tree tools take at most 200 sequences, and refuse more in
+    `validate`. By then `parse_fasta` has split the whole text into lines and
+    built a dict entry for every record. A 990 KB FASTA of 100,000 one-residue
+    records peaks at about 16 MB to say "caps at 200"; at the 32 MiB input cap
+    that is over half a gigabyte. A valid 200-taxon alignment of about the same
+    size peaks under 3x its size: it is the refusal, not the parse, that is
+    out of proportion.
+    """
+    peak_refused, _ = load_memory["refused"]
+    assert peak_refused <= 4 * len(_TOO_MANY_RECORDS), (
         peak_refused,
-        peak_refused / len(too_many),
+        peak_refused / len(_TOO_MANY_RECORDS),
     )
 
 
@@ -583,21 +653,22 @@ def test_the_counters_measure_what_they_claim():
     assert type(raised) is AlignmentError
 
 
-def test_the_node_counter_sees_every_parse(monkeypatch):
+def test_the_node_counter_sees_every_parse():
     """`_count_nodes_built` against trees whose node count is known: a
     caterpillar on n tips has 2n - 1 nodes, and `parse_newick` builds the tree
     twice (`make_tree` and `_raw_tip_labels`). Without the second assertion a
     counter that missed one parse would halve every count above."""
+    from cogent3.core.tree import PhyloNode
+
+    original = PhyloNode.__init__
     for n in (4, 50):
         built, tree = _count_nodes_built(
-            monkeypatch, parse_newick, _caterpillar([f"t{i}" for i in range(n)])
+            parse_newick, _caterpillar([f"t{i}" for i in range(n)])
         )
         assert len(tree.get_tip_names()) == n
         assert built == 2 * (2 * n - 1)
-    # Restored afterwards: a fresh parse is not counted.
-    from cogent3.core.tree import PhyloNode
-
-    assert PhyloNode.__init__.__name__ == "__init__"
+    # Restored afterwards, so nothing outside a measurement is counted.
+    assert PhyloNode.__init__ is original
 
 
 def test_a_redundant_bracket_tree_names_no_extra_taxa(tmp_path):
