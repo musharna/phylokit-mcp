@@ -519,13 +519,15 @@ def test_mafft_temporary_directory_is_removed_after_success_and_failure(
     tmpdir.mkdir()
     monkeypatch.setattr(tempfile, "tempdir", str(tmpdir))
     seen: list[str] = []
-    real_run = subprocess.run
+    real_popen = subprocess.Popen
 
-    def watching_run(cmd, *args, **kwargs):
+    # msa launches MAFFT through Popen (its own process group), so that is the
+    # call watched for the working directory MAFFT is given.
+    def watching_popen(cmd, *args, **kwargs):
         seen.append(kwargs.get("cwd"))
-        return real_run(cmd, *args, **kwargs)
+        return real_popen(cmd, *args, **kwargs)
 
-    monkeypatch.setattr(msa.subprocess, "run", watching_run)
+    monkeypatch.setattr(msa.subprocess, "Popen", watching_popen)
     aligned = msa.align(parse_fasta(UNALIGNED))
     assert sorted(aligned) == ["a", "b", "c", "d"]
     assert len(seen) == 1 and Path(seen[0]).parent == tmpdir
