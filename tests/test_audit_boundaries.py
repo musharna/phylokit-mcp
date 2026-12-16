@@ -325,15 +325,6 @@ def test_negative_rates_and_frequencies_are_refused_with_a_reason(bad, good):
         simulate_alignment(FIVE, model=bad, length=30, seed=1)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=BUG,
-    reason=(
-        "inference.py:391: a fixed gamma shape of 0 or less passes "
-        "require_model_for; IQ-TREE estimates the shape instead and the result "
-        "reports the model as given (fixed by open PR #162)"
-    ),
-)
 @pytest.mark.parametrize("shape", ["-1", "0"])
 def test_a_nonpositive_fixed_gamma_shape_is_refused(shape):
     rows = {
@@ -359,15 +350,6 @@ def test_a_nonpositive_fixed_gamma_shape_is_refused(shape):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=BUG,
-    reason=(
-        "inference.py:391: a finite but huge gamma shape (1e20) passes "
-        "require_model_for, and IQ-TREE then runs for minutes under the "
-        "engine lock (fixed by open PR #162, pinned by #173)"
-    ),
-)
 def test_a_huge_fixed_gamma_shape_is_refused_before_the_engine():
     # Positive control: IQ-TREE's own largest estimated shape, 1000, is fine.
     require_model_for("JC+G{1000}", "dna")
@@ -381,15 +363,6 @@ def test_a_huge_fixed_gamma_shape_is_refused_before_the_engine():
     pytest.fail("JC+G{1e20} passed require_model_for and would reach IQ-TREE")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=IqTreeError,
-    reason=(
-        "bootstrap.py:286 omits -st: a one-site alignment builds its ML tree, "
-        "but the UFBoot2 run fails 'Caught an unknown exception!' "
-        "(fixed by open PR #160)"
-    ),
-)
 def test_a_one_site_alignment_is_ufbooted_or_refused_by_name():
     rows = {"a": "A", "b": "A", "c": "C", "d": "C", "e": "C"}
     # Positive control: the same rows with a second column run.
@@ -407,15 +380,6 @@ def test_a_one_site_alignment_is_ufbooted_or_refused_by_name():
         assert out["alignment"]["n_sites"] == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=IqTreeError,
-    reason=(
-        "bootstrap.py:206,286 omit -st: declared protein of only A/C/G/T builds "
-        "its ML tree under LG, then the bootstrap fails 'File not found LG' "
-        "(fixed by open PR #160)"
-    ),
-)
 @pytest.mark.parametrize("method", ["bootstrap", "ufboot"])
 def test_declared_protein_of_dna_letters_is_bootstrapped_as_protein(method):
     rows = {
