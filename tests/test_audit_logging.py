@@ -28,7 +28,9 @@ encode what the handler is believed to write.
 MAFFT is replaced by a shell script on PATH where a test needs it to fail on
 demand. The script aligns nothing: it returns its input, which is a valid
 alignment of equal-length ungapped rows, and fails with exit 3 and a known
-stderr line when a sequence is named `boom`.
+stderr line when the input holds the `boom` row. It keys on the residues, not
+the name: `msa.align` gives MAFFT positional stand-in names, never the
+caller's.
 """
 
 from __future__ import annotations
@@ -66,13 +68,14 @@ ROWS = {
     "d": "TCGAACGTATGC",
 }
 FASTA = "".join(f">{n}\n{s}\n" for n, s in ROWS.items())
-BOOM_FASTA = FASTA + ">boom\nACGTACGTAAGG\n"
+BOOM_ROW = "GGGGCCCCAAAA"
+BOOM_FASTA = FASTA + f">boom\n{BOOM_ROW}\n"
 FAKE_STDERR = "fake-mafft: out of memory at node 7"
 
 FAKE_MAFFT = f"""#!/bin/sh
 if [ "$1" = "--version" ]; then echo "v7.999 (fake)" >&2; exit 0; fi
 for last; do :; done
-if grep -q '^>boom' "$last"; then echo "{FAKE_STDERR}" >&2; exit 3; fi
+if grep -qx '{BOOM_ROW}' "$last"; then echo "{FAKE_STDERR}" >&2; exit 3; fi
 cat "$last"
 """
 
