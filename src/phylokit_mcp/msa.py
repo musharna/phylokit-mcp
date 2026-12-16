@@ -12,7 +12,10 @@ command line.
 
 from __future__ import annotations
 
+import contextlib
+import os
 import shutil
+import signal
 import subprocess
 import tempfile
 from pathlib import Path
@@ -64,6 +67,56 @@ def find_mafft() -> str | None:
     return shutil.which("mafft")
 
 
+def _run(
+    cmd: list[str],
+    timeout: float,
+    cwd: str | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[str]:
+    """Run `cmd` in a process group of its own, and end the whole group on any
+    exit that is not its own.
+
+    `mafft` is a shell script, and the aligner proper runs as its child.
+    `subprocess.run(timeout=...)` kills only the process it started, so on a
+    timeout the script died and the aligner stage ran on without a parent.
+    SIGKILL also stops the script's own cleanup of its scratch directory, so
+    `align` has MAFFT create that directory inside its private one.
+
+    A program that cannot be started, or whose output is not UTF-8, is the
+    same fault as one that crashes, so both are a `MafftFailedError` rather
+    than the OS's or the codec's own error, which `capabilities` cannot report.
+    """
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            cwd=cwd,
+            env=env,
+            start_new_session=True,
+        )
+    except OSError as exc:
+        raise MafftFailedError(f"`{cmd[0]}` could not be started: {exc}") from exc
+    with proc:
+        try:
+            out, err = proc.communicate(timeout=timeout)
+        except BaseException:
+            # The leader is not reaped until communicate() below, so its pid
+            # still names this group. ProcessLookupError means no member is
+            # left; PermissionError is reportedly what macOS returns when only
+            # zombies are (not verified here: Linux only). Neither leaves
+            # anything to kill, and either would otherwise replace the
+            # exception being handled.
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate()
+            raise
+    return subprocess.CompletedProcess(cmd, proc.returncode, out, err)
+
+
 def mafft_version() -> str | None:
     """MAFFT's own version string, or None when it is not installed."""
     exe = find_mafft()
@@ -72,14 +125,7 @@ def mafft_version() -> str | None:
     # `mafft --version` writes to STDERR, and exits 0 on some builds and 1 on
     # others, so neither the stream nor the status is assumed.
     try:
-        done = subprocess.run(
-            [exe, "--version"],
-            capture_output=True,
-            text=True,
-            timeout=VERSION_TIMEOUT_SECONDS,
-            check=False,
-            stdin=subprocess.DEVNULL,
-        )
+        done = _run([exe, "--version"], VERSION_TIMEOUT_SECONDS)
     except subprocess.TimeoutExpired as exc:
         raise MafftFailedError(
             f"`{exe} --version` did not answer within {VERSION_TIMEOUT_SECONDS} s."
@@ -111,7 +157,9 @@ def validate_unaligned(seqs: dict[str, str], moltype: str = "dna") -> None:
             f"Got {len(seqs)} sequences; this server caps at {MAX_TAXA}."
         )
     for nm, s in seqs.items():
-        if not _NAME_OK.match(nm):
+        # fullmatch: `$` in _NAME_OK also matches before a final newline, so
+        # `match` let "a\n" through.
+        if not _NAME_OK.fullmatch(nm):
             raise AlignmentError(
                 f"Sequence name {nm!r} contains characters that are unsafe in Newick "
                 "(the tree format uses ,:;() as syntax). Use letters, digits, "
@@ -176,20 +224,25 @@ def align(seqs: dict[str, str], moltype: str = "dna") -> dict[str, str]:
     if exe is None:
         raise MafftUnavailableError(_INSTALL_HINT)
 
+    # MAFFT never sees a caller's name. It truncates long ones (7.505 keeps
+    # 245 characters), which made valid input fail the name check below as a
+    # MAFFT crash. Records go in numbered, in order, and the names are put
+    # back by position once the order is confirmed.
+    names = list(seqs)
+    labels = [f"s{i}" for i in range(len(names))]
     with tempfile.TemporaryDirectory(prefix="phylokit-mafft-") as tmp:
         infile = Path(tmp) / "input.fasta"
-        infile.write_text("".join(f">{nm}\n{s}\n" for nm, s in seqs.items()))
+        infile.write_text(
+            "".join(f">{lb}\n{seqs[nm]}\n" for lb, nm in zip(labels, names))
+        )
         cmd = [exe, *mafft_args(moltype), str(infile)]
+        # MAFFT's own scratch directory (`mktemp -d` under $TMPDIR, holding a
+        # copy of every sequence) goes inside this one, so it is removed with
+        # it even when the cap kills MAFFT before its own cleanup runs. An
+        # operator's MAFFT_TMPDIR, if set, still takes precedence in MAFFT.
+        env = {**os.environ, "TMPDIR": tmp}
         try:
-            done = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=TIMEOUT_SECONDS,
-                check=False,
-                stdin=subprocess.DEVNULL,
-                cwd=tmp,
-            )
+            done = _run(cmd, TIMEOUT_SECONDS, cwd=tmp, env=env)
         except subprocess.TimeoutExpired as exc:
             raise AlignmentError(
                 f"MAFFT did not finish within {TIMEOUT_SECONDS} s on "
@@ -203,7 +256,7 @@ def align(seqs: dict[str, str], moltype: str = "dna") -> dict[str, str]:
             f"stderr:\n{done.stderr[-4000:]}"
         )
     try:
-        aligned = parse_fasta(done.stdout)
+        out = parse_fasta(done.stdout)
     except AlignmentError as exc:
         raise MafftFailedError(
             f"MAFFT exited 0 but its output is not FASTA ({exc}). "
@@ -213,11 +266,13 @@ def align(seqs: dict[str, str], moltype: str = "dna") -> dict[str, str]:
     # MAFFT drops characters it does not recognise without saying so. An
     # alignment that is no longer of the caller's sequences would go on to
     # produce a confident tree of something else, so it is checked, not trusted.
-    if list(aligned) != list(seqs):
+    if list(out) != labels:
         raise MafftFailedError(
-            f"MAFFT returned names {list(aligned)[:6]} for input names "
-            f"{list(seqs)[:6]}; names or order were not preserved."
+            f"MAFFT returned records named {list(out)[:6]} for the {len(labels)} "
+            f"it was given as {labels[:6]} (input names {names[:6]}); names or "
+            "order were not preserved."
         )
+    aligned = {nm: out[lb] for nm, lb in zip(names, labels)}
     for nm, row in aligned.items():
         if row.replace("-", "") != seqs[nm]:
             raise MafftFailedError(
