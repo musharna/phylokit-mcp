@@ -132,20 +132,18 @@ def test_a_mafft_timeout_leaves_no_temporary_files(scratch, monkeypatch):
     assert sorted(os.listdir(scratch)) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "a KeyboardInterrupt during msa.align SIGKILLs the mafft script, leaving "
-        "$TMPDIR/mafft.* with the caller's sequences in it"
-    ),
-)
 def test_an_interrupted_alignment_leaves_no_temporary_files(scratch):
     aligned = msa.align(SMALL)
     assert {nm: row.replace("-", "") for nm, row in aligned.items()} == SMALL
     assert sorted(os.listdir(scratch)) == []
 
     def mafft_started() -> bool:
-        return any(n.startswith("mafft.") for n in os.listdir(scratch))
+        # MAFFT's `mafft.*` directory is under $TMPDIR, which `msa.align` now
+        # points into its own `phylokit-mafft-*` directory, so the search is
+        # recursive. os.walk skips a directory removed mid-walk.
+        return any(
+            d.startswith("mafft.") for _, dirs, _ in os.walk(scratch) for d in dirs
+        )
 
     with pytest.raises(KeyboardInterrupt), _sigint_when(mafft_started) as fired:
         msa.align(_slow_input())
