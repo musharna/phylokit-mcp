@@ -157,8 +157,8 @@ def validate_unaligned(seqs: dict[str, str], moltype: str = "dna") -> None:
             f"Got {len(seqs)} sequences; this server caps at {MAX_TAXA}."
         )
     for nm, s in seqs.items():
-        # fullmatch: `$` in _NAME_OK also matches before a final newline, so
-        # `match` let "a\n" through.
+        # fullmatch: the whole name, a final newline included, must be
+        # allowed characters.
         if not _NAME_OK.fullmatch(nm):
             raise AlignmentError(
                 f"Sequence name {nm!r} contains characters that are unsafe in Newick "
