@@ -40,6 +40,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   below 1 still return the best model alone. MCP clients were already
   shielded by the tool schema; Python callers were not.
 
+- **`engine.reproducibility` refuses an unhashable `support_method` by name.**
+  A list, set, dict or numpy array raised a bare `TypeError`
+  (`unhashable type`) from the lookup instead of the module's `ValueError`
+  ("no measured support drift for support_method ..."). Only Python callers
+  could reach it: `infer_tree` checks `support_method` before calling it.
+
 - **A lone surrogate in a sequence is refused as an unrecognised character.**
   The character check encoded each character as UTF-8 before asking cogent3,
   so a lone surrogate (what `errors="surrogateescape"` leaves for a byte that
