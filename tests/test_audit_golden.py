@@ -345,10 +345,13 @@ def test_infer_tree_nonparametric_result_whole(monkeypatch):
         ],
     }
     # The ML search ran once on the caller's rows, seed and molecule type;
-    # every replicate search on the same model and the caller's seed.
+    # every replicate search on the same model, the caller's seed and the
+    # declared sequence type (`-st`, so IQ-TREE never guesses it).
     assert NONPARAMETRIC == out["support"]["method"]
     assert ml_calls == [(ROWS, "JC", 3, "dna")]
-    assert replicates.calls == [("JC", {"rand_seed": 3})] * 20
+    assert (
+        replicates.calls == [("JC", {"rand_seed": 3, "other_options": "-st DNA"})] * 20
+    )
 
 
 # --------------------------------------------------------------------------
@@ -511,7 +514,16 @@ def test_infer_tree_ufboot_result_whole(monkeypatch):
         ],
     }
     assert UFBOOT == "ultrafast bootstrap (UFBoot2, IQ-TREE), read from the ML tree"
-    assert fake.calls == [("JC", {"rand_seed": 3, "bootstrap_replicates": 1000})]
+    assert fake.calls == [
+        (
+            "JC",
+            {
+                "rand_seed": 3,
+                "bootstrap_replicates": 1000,
+                "other_options": "-st DNA",
+            },
+        )
+    ]
 
 
 def test_infer_tree_on_the_real_engine_renders_the_true_tree(fasta_easy):
