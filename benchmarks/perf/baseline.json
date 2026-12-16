@@ -50,7 +50,7 @@
    "inference.py:build_ml_tree": 1,
    "inference.py:model_moltype": 1,
    "inference.py:require_model_for": 1,
-   "inference.py:sequence_type_option": 1,
+   "inference.py:sequence_type_option": 21,
    "inference.py:tree_log_likelihood": 1,
    "inputs.py:text_or_path": 1,
    "server.py:_annotate": 1,

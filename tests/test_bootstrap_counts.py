@@ -71,7 +71,7 @@ def test_ml_clades_are_counted_ranked_and_judged_at_the_lines_inclusively(
     assert result.seed == 5
     # One search per replicate, every one on the caller's seed: the
     # randomness measured is the resampling, not the search's start.
-    assert engine.calls == [("JC", {"rand_seed": 5})] * 20
+    assert engine.calls == [("JC", {"rand_seed": 5, "other_options": "-st DNA"})] * 20
 
 
 def test_conflicting_clades_are_counted_from_zero_and_ranked_by_support(
