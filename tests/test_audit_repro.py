@@ -386,8 +386,9 @@ def test_bootstrap_column_draws_are_fixed_by_the_seed(fasta_hard, monkeypatch):
     seen: list[dict] = []
 
     class Recorder:
-        def build_tree(self, aln, model, rand_seed):
-            assert (model, rand_seed) == ("JC", seen_seed[0])
+        def build_tree(self, aln, model, rand_seed, other_options):
+            # Each replicate also states the declared type, as the ML step does.
+            assert (model, rand_seed, other_options) == ("JC", seen_seed[0], "-st DNA")
             seen.append(aln.to_dict())
             return ml
 
