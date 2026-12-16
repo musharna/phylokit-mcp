@@ -114,13 +114,6 @@ def _sigint_when(ready):
 # --- MAFFT cut short ---------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "msa.align's timeout SIGKILLs the mafft script, so its trap never runs and "
-        "$TMPDIR/mafft.* (holding the caller's sequences) is left behind"
-    ),
-)
 def test_a_mafft_timeout_leaves_no_temporary_files(scratch, monkeypatch):
     # Positive control: an alignment that finishes leaves nothing behind.
     aligned = msa.align(SMALL)
