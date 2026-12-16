@@ -164,15 +164,6 @@ def test_without_mafft_the_tree_tools_answer_and_unaligned_mapping_refuses(
 # --- MAFFT installed but not runnable ---------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "msa.mafft_version lets the OSError from an unrunnable `mafft` escape "
-        "and capabilities catches only MafftFailedError, so the whole "
-        "capabilities tool crashes instead of filling aligner_error"
-    ),
-    raises=UnexpectedToolError,
-)
 @pytest.mark.parametrize("kind", sorted(UNRUNNABLE))
 def test_capabilities_reports_an_unrunnable_mafft_as_aligner_error(
     monkeypatch, tmp_path, kind
@@ -194,7 +185,7 @@ def test_capabilities_reports_an_unrunnable_mafft_as_aligner_error(
     bad = _executable(tmp_path / kind, UNRUNNABLE[kind])
     monkeypatch.setenv("PATH", str(bad.parent))
     assert shutil.which("mafft") == str(bad)
-    result = _call(mcp, "capabilities", {})  # today: UnexpectedToolError
+    result = _call(mcp, "capabilities", {})
     assert result["aligner_version"] is None
     assert isinstance(result["aligner_error"], str)
     assert str(bad) in result["aligner_error"]
@@ -203,15 +194,6 @@ def test_capabilities_reports_an_unrunnable_mafft_as_aligner_error(
     }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "msa.align lets the OSError from an unrunnable `mafft` escape raw: "
-        "a missing interpreter reads as FileNotFoundError naming the mafft "
-        "file, which exists, instead of MafftFailedError"
-    ),
-    raises=OSError,
-)
 @pytest.mark.parametrize("kind", sorted(UNRUNNABLE))
 def test_align_with_an_unrunnable_mafft_is_a_mafft_failure_that_names_it(
     monkeypatch, tmp_path, real_mafft, kind
@@ -227,7 +209,7 @@ def test_align_with_an_unrunnable_mafft_is_a_mafft_failure_that_names_it(
 
     bad = _executable(tmp_path / kind, UNRUNNABLE[kind])
     monkeypatch.setenv("PATH", str(bad.parent))
-    with pytest.raises(msa.MafftFailedError) as exc:  # today: raw OSError
+    with pytest.raises(msa.MafftFailedError) as exc:
         msa.align(seqs)
     assert type(exc.value) is msa.MafftFailedError
     assert str(bad) in str(exc.value)
