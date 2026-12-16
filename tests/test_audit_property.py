@@ -835,12 +835,6 @@ def test_every_delta_is_a_difference_of_the_criterion_it_ranks_by(rows, n_sites)
         assert (warn["models"] if warn else []) == ties
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="rank_models ranks a model with undefined AICc by its AIC under "
-    "criterion='AICc', so it can win and every delta mixes the two scales",
-)
 def test_aicc_never_prefers_a_model_its_own_correction_rules_out():
     """inference.rank_models / select_model / diagnostics.criteria_disagree.
 
@@ -866,12 +860,6 @@ def test_aicc_never_prefers_a_model_its_own_correction_rules_out():
     assert ranked[0].aicc == pytest.approx(142.0)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="select_substitution_model(criterion='AICc') on a short alignment "
-    "names a model whose AICc is undefined as best",
-)
 def test_real_modelfinder_aicc_winner_has_an_aicc():
     """The same ordering through real ModelFinder and server.
     select_substitution_model: on 5 taxa x 12 sites, every 11-parameter model
