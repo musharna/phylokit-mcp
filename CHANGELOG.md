@@ -8,6 +8,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **Both bootstraps run on the declared `sequence_type`, not IQ-TREE's guess.**
+  The ML search stated the type to IQ-TREE (`-st`); the bootstrap's replicate
+  searches and the UFBoot2 run did not, so IQ-TREE worked it out from the
+  characters. `infer_tree` on a protein alignment of only A, C, G and T with
+  `model="LG"` failed with IQ-TREE's "File not found LG" (for the
+  nonparametric method, after the full ML search), and a DNA alignment dense
+  in IUPAC ambiguity codes failed with "Caught an unknown exception!". Both
+  reached an MCP client as `Error executing tool` with no reason. Every
+  engine call now carries the declared type.
+
 - **A Newick string that ends in `:` is refused by name.** `compare_trees`
   and `simulate_alignment` given a tree cut off after its last `:` (e.g.
   `((a,b),(c,d)):`) raised a bare `TypeError` from cogent3's parser, which an
