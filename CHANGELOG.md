@@ -8,6 +8,16 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **Both bootstraps run on the declared `sequence_type`, not IQ-TREE's guess.**
+  The ML search stated the type to IQ-TREE (`-st`); the bootstrap's replicate
+  searches and the UFBoot2 run did not, so IQ-TREE worked it out from the
+  characters. `infer_tree` on a protein alignment of only A, C, G and T with
+  `model="LG"` failed with IQ-TREE's "File not found LG" (for the
+  nonparametric method, after the full ML search), and a DNA alignment dense
+  in IUPAC ambiguity codes failed with "Caught an unknown exception!". Both
+  reached an MCP client as `Error executing tool` with no reason. Every
+  engine call now carries the declared type.
+
 - **`thin_information` is silent for a bootstrap result with no clade.**
   `diagnostics.collect` read a result's missing weakest support (`None`, no
   clade at all) as 0.0, so the advisory fired and said "at least one clade
@@ -37,6 +47,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   a `ValueError` naming the value; numpy integers are accepted, and values
   below 1 still return the best model alone. MCP clients were already
   shielded by the tool schema; Python callers were not.
+
+- **`engine.reproducibility` refuses an unhashable `support_method` by name.**
+  A list, set, dict or numpy array raised a bare `TypeError`
+  (`unhashable type`) from the lookup instead of the module's `ValueError`
+  ("no measured support drift for support_method ..."). Only Python callers
+  could reach it: `infer_tree` checks `support_method` before calling it.
 
 - **A lone surrogate in a sequence is refused as an unrecognised character.**
   The character check encoded each character as UTF-8 before asking cogent3,
