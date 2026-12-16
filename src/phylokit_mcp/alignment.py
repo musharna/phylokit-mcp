@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 MIN_TAXA = 4  # below this an unrooted tree has no internal edge to support
@@ -37,6 +38,19 @@ _ACCEPTS_CACHE_SIZE = 1024
 
 class AlignmentError(ValueError):
     """Raised when the input cannot support inference, with the reason named."""
+
+
+def _coercer(mt) -> Callable[[bytes], bytes]:
+    """The step cogent3 applies to every sequence of `mt` on the way in: its
+    `coerce_to`. The one place it is chosen, so `_accepts` and
+    `_as_engine_reads` cannot coerce differently. `coerce_to` is None for some
+    cogent3 types (`text`, `bytes`), which store the bytes as they are, so the
+    identity is `bytes`. The two types this server declares (`MOLTYPES`) always
+    have one; `tests/test_alignment_regressions.py` asserts both facts. It
+    returns the function rather than applying it, so a row costs no extra
+    Python call.
+    """
+    return mt.coerce_to or bytes
 
 
 @functools.lru_cache(maxsize=_ACCEPTS_CACHE_SIZE)
@@ -69,13 +83,12 @@ def _accepts(moltype: str, char: str) -> bool:
         # sequence, cannot hold it: rejected, and named in the refusal, rather
         # than raised as the codec's error.
         return False
-    coerced = mt.coerce_to(raw) if mt.coerce_to else raw
-    return coerced.decode("utf8") in mt.most_degen_alphabet()
+    return _coercer(mt)(raw).decode("utf8") in mt.most_degen_alphabet()
 
 
 def _as_engine_reads(seqs: dict[str, str], moltype: str) -> dict[str, str]:
-    """Each row as cogent3 stores it for `moltype`: its `coerce_to`, the same
-    step `_accepts` mirrors. For DNA that folds case and reads U as T, so rows
+    """Each row as cogent3 stores it for `moltype`: `_coercer`, the same step
+    `_accepts` takes. For DNA that folds case and reads U as T, so rows
     differing only in T/U are the same sequence to the engine and must be the
     same here, or the signal count and duplicate groups describe an alignment
     the engine never sees. `surrogatepass` keeps any unvalidated character
@@ -83,7 +96,7 @@ def _as_engine_reads(seqs: dict[str, str], moltype: str) -> dict[str, str]:
     """
     from cogent3 import get_moltype
 
-    coerce = get_moltype(moltype).coerce_to
+    coerce = _coercer(get_moltype(moltype))
     return {
         nm: coerce(s.encode("utf8", "surrogatepass")).decode("utf8", "surrogatepass")
         for nm, s in seqs.items()

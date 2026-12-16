@@ -10,6 +10,7 @@
   "python_calls": {
    "alignment.py:_accepts": 4,
    "alignment.py:_as_engine_reads": 3,
+   "alignment.py:_coercer": 7,
    "alignment.py:duplicate_groups": 1,
    "alignment.py:duplicate_groups.<locals>.<genexpr>": 1,
    "alignment.py:parse_fasta": 1,
@@ -81,6 +82,7 @@
   "python_calls": {
    "alignment.py:_accepts": 4,
    "alignment.py:_as_engine_reads": 2,
+   "alignment.py:_coercer": 6,
    "alignment.py:duplicate_groups": 1,
    "alignment.py:duplicate_groups.<locals>.<genexpr>": 1,
    "alignment.py:parse_fasta": 1,
@@ -153,6 +155,7 @@
   },
   "python_calls": {
    "alignment.py:_as_engine_reads": 2,
+   "alignment.py:_coercer": 2,
    "alignment.py:duplicate_groups": 1,
    "alignment.py:duplicate_groups.<locals>.<genexpr>": 1,
    "alignment.py:parsimony_informative": 1,
@@ -194,6 +197,7 @@
   "python_calls": {
    "alignment.py:_accepts": 5,
    "alignment.py:_as_engine_reads": 3,
+   "alignment.py:_coercer": 8,
    "alignment.py:duplicate_groups": 1,
    "alignment.py:duplicate_groups.<locals>.<genexpr>": 1,
    "alignment.py:parse_fasta": 2,

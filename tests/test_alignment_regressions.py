@@ -232,3 +232,25 @@ def test_the_character_cache_stays_bounded_and_keeps_answering_correctly():
     # Positive control: answers are unchanged after eviction.
     assert unrecognised_characters(set("ACGTN-?acgtnU"), "dna") == set()
     assert unrecognised_characters({"*", "A"}, "protein") == {"*"}
+
+
+# ------------------------------------------------------------ one coercion
+
+
+def test_both_readers_coerce_through_one_guard_including_a_type_without_one():
+    """Review of #159: `_accepts` guarded a falsy `coerce_to`, and
+    `_as_engine_reads`, added beside it, called `coerce_to` unguarded. cogent3
+    has such types today: its own `text` and `bytes` molecule types carry
+    `coerce_to = None`. Driven against the real `text` type, not a patched
+    one, both readers now take the same path. Positive control in the same
+    test: the two declared types do coerce, so DNA `u` is still read as `T`."""
+    from cogent3 import get_moltype
+
+    assert get_moltype("text").coerce_to is None
+    assert all(get_moltype(m).coerce_to is not None for m in alignment.MOLTYPES)
+
+    rows = {"a": "acgU", "b": "ACGT"}
+    assert alignment._as_engine_reads(rows, "text") == rows
+    assert alignment._accepts("text", "u") is True
+    assert alignment._as_engine_reads(rows, "dna") == {"a": "ACGT", "b": "ACGT"}
+    assert alignment._accepts("dna", "u") is True
