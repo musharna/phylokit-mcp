@@ -417,15 +417,6 @@ def test_a_successful_alignment_leaves_no_temporary_files_or_processes(
     assert (watch.leaked, watch.warned) == ({}, [])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "msa.align's timeout SIGKILLs the mafft script, whose exit trap never "
-        "runs, so MAFFT's own $TMPDIR/mafft.* directory (a copy of the input "
-        "sequences) is left behind on every timeout"
-    ),
-)
 def test_a_timed_out_alignment_leaves_no_temporary_directory(
     private_tmp, mark, monkeypatch
 ):
