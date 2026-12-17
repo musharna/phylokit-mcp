@@ -111,10 +111,24 @@ def test_parallel_session_calls_each_get_their_own_answer_and_leave_the_process_
                     name, args, progress_callback=on_progress
                 )
 
-            with anyio.fail_after(HANG_S):
-                async with anyio.create_task_group() as tg:
-                    for i, (name, args) in enumerate(calls):
-                        tg.start_soon(call, i, name, args)
+            # The lock is held until every call has sent a beat while queued,
+            # so that each one's heartbeat is checked by state, not by how
+            # long the calls ahead of it happened to take.
+            lock = server._ENGINE_LOCK
+            assert lock.acquire(blocking=False), "the engine lock is already held"
+            held = True
+            try:
+                with anyio.fail_after(HANG_S):
+                    async with anyio.create_task_group() as tg:
+                        for i, (name, args) in enumerate(calls):
+                            tg.start_soon(call, i, name, args)
+                        while not all(beats.values()):
+                            await anyio.sleep(0.005)
+                        lock.release()
+                        held = False
+            finally:
+                if held:
+                    lock.release()
 
     anyio.run(run)
 
@@ -146,8 +160,8 @@ def test_parallel_session_calls_each_get_their_own_answer_and_leave_the_process_
     assert (_fd_identity(1), _fd_identity(2)) == fds
     assert not server._ENGINE_LOCK.locked()
     assert _phylokit_threads() == []
-    # Heartbeats were sent while queued, and each call's values increase.
-    assert sum(1 for b in beats.values() if b) >= 2, beats
+    # Every call sent heartbeats while queued, and each call's values increase.
+    assert all(beats.values()), beats
     for values in beats.values():
         assert all(a < b for a, b in pairwise(values)), values
 
@@ -317,18 +331,21 @@ def test_a_call_its_client_cancels_while_queued_frees_the_lock_and_the_next_call
                 async def on_progress(progress, *_a) -> None:
                     beats.append(progress)
 
-                with anyio.CancelScope() as scope:
-                    async with anyio.create_task_group() as tg:
+                # The hang guard is outside the scope the test cancels, so a
+                # heartbeat that never fires fails here instead of spinning.
+                with anyio.fail_after(HANG_S):
+                    with anyio.CancelScope() as scope:
+                        async with anyio.create_task_group() as tg:
 
-                        async def cancel_after_three_beats() -> None:
-                            while len(beats) < 3:
-                                await anyio.sleep(0.005)
-                            scope.cancel()
+                            async def cancel_after_three_beats() -> None:
+                                while len(beats) < 3:
+                                    await anyio.sleep(0.005)
+                                scope.cancel()
 
-                        tg.start_soon(cancel_after_three_beats)
-                        await client.call_tool(
-                            "compare_trees", PAIR, progress_callback=on_progress
-                        )
+                            tg.start_soon(cancel_after_three_beats)
+                            await client.call_tool(
+                                "compare_trees", PAIR, progress_callback=on_progress
+                            )
                 seen["cancelled"] = scope.cancelled_caught
                 seen["helpers_while_held"] = [t.name for t in _phylokit_threads()]
             finally:
