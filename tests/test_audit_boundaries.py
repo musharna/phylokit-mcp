@@ -232,7 +232,8 @@ def test_map_column_on_one_column_and_on_a_row_with_no_residue():
     with pytest.raises(AlignmentError) as exc:
         map_column({"a": "----", "b": "ACGT"}, "a", 1, None)
     assert str(exc.value) == (
-        "position must be 1-0: 'a' has 0 residues (gaps not counted); got 1."
+        "'a' has no residues (every column is a gap), so it has no position 1. "
+        "Give a column instead."
     )
 
 

@@ -448,20 +448,13 @@ def test_a_file_named_null_can_be_passed_as_fasta_path_over_mcp(tmp_path, monkey
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "map_positions checks position and column with isinstance(int), so True "
-        "is taken as 1 and echoed as query.position=True; every other count "
-        "argument refuses bool (engine.is_integer)"
-    ),
-)
 @pytest.mark.parametrize("arg", ["position", "column"])
 def test_map_positions_refuses_a_boolean_position_or_column(arg):
-    """Seen failing: `map_positions(True, sequence="s1", position=True, ...)`
-    returns column 1 with `query.position` True. Positive control: the
-    integer 1 maps to column 1."""
+    """Seen failing (a strict xfail until #164): `map_positions(True,
+    sequence="s1", position=True, ...)` returned column 1 with
+    `query.position` True, because the check was `isinstance(int)`. It is
+    now `engine.is_integer`. Positive control: the integer 1 maps to column
+    1."""
     kwargs = {"sequence": "s1"} if arg == "position" else {}
     ok = map_positions(True, fasta=ROWS2, **kwargs, **{arg: 1})
     assert ok["column"] == 1
