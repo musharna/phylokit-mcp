@@ -9,7 +9,8 @@ exception or text (`reproduces`). So a positive control that breaks, even with
 the same exception type as the bug, is reported as a failure, not absorbed as
 the expected one; and a fix turns the test into an XPASS that must be
 acknowledged. Three bugs this audit found were fixed on main while it was in
-review (#160, #162, #167); their tests now run unmarked, as regression tests.
+review (#160, #162, #167), and a fourth by #161; their tests now run unmarked,
+as regression tests.
 
 What an MCP caller sees for a non-ValueError ("a masked crash") is the single
 line `Error executing tool <name>`; `_surfaces_refusals` converts ValueError
@@ -405,17 +406,12 @@ def test_text_after_the_tree_is_refused_not_dropped():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason=(
-        "server.py:488 _two_trees splits on every ';', including one inside a "
-        "quoted label, so a file of two valid trees is refused as 'found 4'"
-    ),
-)
 def test_a_trees_path_file_with_a_quoted_semicolon_compares_like_the_inline_trees(
     tmp_path,
 ):
+    """Regression test. Found by this audit as a strict xfail: `_two_trees`
+    split on every ';', including one inside a quoted label, so a file of two
+    valid trees was refused as 'found 4'. Fixed by #161 (`_split_trees`)."""
     a, b = "(('a;b',c),(d,e),f);", "((c,d),('a;b',e),f);"
     # Positive control: the same two trees passed inline.
     inline = server.compare_trees(a, b)
