@@ -14,15 +14,18 @@ count after them, and the file does not say which.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 from .alignment import AlignmentError
+from .engine import is_integer
 
 GAP = "-"
 _AMBIGUOUS = set("?.")
 
 
 def _check_rows(aligned: dict[str, str]) -> int:
+    if not aligned:
+        raise AlignmentError("No rows: the alignment has no sequences.")
     lengths = {len(s) for s in aligned.values()}
     if len(lengths) != 1:
         raise AlignmentError(
@@ -45,32 +48,47 @@ def _check_rows(aligned: dict[str, str]) -> int:
     return n
 
 
-def _residue_index(row: str) -> list[int | None]:
-    """For each column, the 1-based residue position it holds, or None at a gap."""
-    out: list[int | None] = []
-    pos = 0
-    for ch in row:
-        if ch == GAP:
-            out.append(None)
+# Every count below is `str.count` with start and end bounds, which reads the
+# row in place: the row is never copied or indexed column by column. A list
+# with one entry per column, built for every row, took 1.3 GB for a 32 MiB
+# input of two rows.
+
+
+def _residues_before(row: str, col: int) -> int:
+    """How many residues `row` holds in its first `col` columns."""
+    return col - row.count(GAP, 0, col)
+
+
+def _column_of(row: str, position: int) -> int:
+    """The 0-based column of `row`'s residue `position` (1-based, in range).
+
+    The residues before column k rise by one at each residue column, so the
+    answer is the column just before the first k at which they reach
+    `position`, found by bisection. That k is at least `position` (a column
+    holds at most one residue) and at most the row's length.
+    """
+    lo, hi = position, len(row)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if _residues_before(row, mid) < position:
+            lo = mid + 1
         else:
-            pos += 1
-            out.append(pos)
-    return out
+            hi = mid
+    return lo - 1
 
 
-def _at_column(row: str, index: list[int | None], col: int) -> dict[str, Any]:
+def _at_column(row: str, col: int) -> dict[str, Any]:
     """What one row holds at a 0-based column: the residue and its position, or
     at a gap the positions of the nearest residues on either side."""
-    pos = index[col]
-    if pos is not None:
-        return {"position": pos, "residue": row[col]}
-    before = next(
-        (index[i] for i in range(col - 1, -1, -1) if index[i] is not None), None
-    )
-    after = next(
-        (index[i] for i in range(col + 1, len(row)) if index[i] is not None), None
-    )
-    return {"position": None, "residue": GAP, "between": [before, after]}
+    before = _residues_before(row, col)
+    if row[col] != GAP:
+        return {"position": before + 1, "residue": row[col]}
+    any_after = row.count(GAP, col + 1) < len(row) - col - 1
+    return {
+        "position": None,
+        "residue": GAP,
+        "between": [before or None, before + 1 if any_after else None],
+    }
 
 
 def map_column(
@@ -87,6 +105,10 @@ def map_column(
             "Give exactly one of position (a residue of `sequence`) and column "
             "(an alignment column)."
         )
+    if sequence is not None and not isinstance(sequence, str):
+        raise AlignmentError(
+            f"sequence must be a sequence name (a string); got {sequence!r}."
+        )
     if sequence is not None and sequence not in aligned:
         raise AlignmentError(
             f"No sequence named {sequence!r}. Names: {sorted(aligned)[:20]}"
@@ -95,24 +117,35 @@ def map_column(
     if position is not None:
         if sequence is None:
             raise AlignmentError("position needs sequence: the row the residue is in.")
-        index = _residue_index(aligned[sequence])
-        n_res = sum(p is not None for p in index)
-        if not isinstance(position, int) or not 1 <= position <= n_res:
+        row = aligned[sequence]
+        n_res = len(row) - row.count(GAP)
+        if n_res == 0:
+            raise AlignmentError(
+                f"{sequence!r} has no residues (every column is a gap), so it "
+                f"has no position {position!r}. Give a column instead."
+            )
+        if not is_integer(position) or not 1 <= position <= n_res:
             raise AlignmentError(
                 f"position must be 1-{n_res}: {sequence!r} has {n_res} residues "
                 f"(gaps not counted); got {position!r}."
             )
-        col = index.index(position)
+        # Native from here on: a numpy integer echoed in `query` would make
+        # the result unserialisable.
+        position = int(position)
+        col = _column_of(row, position)
     else:
-        if not isinstance(column, int) or not 1 <= column <= n_columns:
+        # Narrows None away only (exactly one of position and column was
+        # given, checked above); the value may still be a numpy integer
+        # until the int() below.
+        column = cast(int, column)
+        if not is_integer(column) or not 1 <= column <= n_columns:
             raise AlignmentError(
                 f"column must be 1-{n_columns} (the alignment has {n_columns} "
                 f"columns); got {column!r}."
             )
+        column = int(column)
         col = column - 1
-    rows = {
-        nm: _at_column(row, _residue_index(row), col) for nm, row in aligned.items()
-    }
+    rows = {nm: _at_column(row, col) for nm, row in aligned.items()}
     lo, hi = max(0, col - 5), min(n_columns, col + 6)
     return {
         "column": col + 1,

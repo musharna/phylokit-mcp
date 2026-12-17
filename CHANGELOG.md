@@ -8,6 +8,18 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **`map_positions` no longer takes 40 times its input in memory.** It built
+  a list with one entry per column for every row to answer a question about
+  one column: a 32 MiB alignment of two rows (the input cap) took 1.3 GB and
+  3.3 s. It now counts gaps in place, 51 MB and 0.17 s for the same call, with
+  the same answers. Called from Python, `map_column` also refuses `True` as a
+  position or column (it was taken as 1) and accepts numpy integers (they
+  were refused as out of range); refuses a `sequence` that is not a string
+  by name, where a list raised a bare `TypeError`; says "No rows" for an
+  empty alignment instead of "not all the same length"; and, asked for a
+  position in a row of nothing but gaps, says the row has no residues
+  instead of "position must be 1-0".
+
 - **`simulate_alignment` returns one sequence per tip, or refuses the
   labels.** IQ-TREE reads a tip label its own way: it keeps letters, digits
   and `_-./|` and reads other punctuation as `_`. So two labels such as `a+b`
