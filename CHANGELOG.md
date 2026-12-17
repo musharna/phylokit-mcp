@@ -8,6 +8,74 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **A sequence name ending in a newline is refused by `validate`.** Its name
+  pattern ended in `$`, which also matches before a final newline, so
+  `validate({"a\n": ...})` passed. The tools were not exposed: their names
+  come from `parse_fasta`, which splits lines, and `align_sequences` already
+  used `fullmatch`. The agent QA benchmark's `--server-spec` check had the same
+  gap and now refuses a spec ending in a newline.
+
+- **`select_substitution_model` ranks by AICc as IQ-TREE does where AICc is
+  undefined.** A model with n-1 or more free parameters (branch lengths count,
+  so this is any short alignment of many taxa) was ranked under
+  `criterion="AICc"` by its AIC, with no correction at all, so the most
+  parameter-rich models won: on 12 taxa x 30 sites the AICc winner was
+  GTR+F+ASC, 29 parameters, where IQ-TREE's ModelFinder chose JC+ASC. Such a
+  model is now ranked by IQ-TREE's own value, AIC + 2k(k+1)/max(n-k-1, 1), so
+  `best_by_criterion["AICc"]`, the deltas and `indistinguishable_from_best`
+  agree with the engine. Its reported `aicc` is still `null`.
+
+- **A fixed gamma shape or free-rate weight IQ-TREE would not use as given is
+  refused.** `infer_tree` and `simulate_alignment` passed every finite value
+  on, and IQ-TREE estimated a shape of 0 or less instead of fixing it (the
+  result still named the model as written, e.g. `JC+G{-1}`), fitted a shape
+  below 0.02 as 0.02, fitted a negative free-rate weight as a negative share
+  of the sites, and on a very large shape (1e15 and up, measured) ran for
+  minutes while holding the server's engine lock. A gamma shape must now be
+  between 0.02 and 1e10, and free-rate weights and rates 0 or more; `+G` with
+  no value still estimates the shape.
+
+- **`select_substitution_model` checks `models` before ModelFinder runs.** A
+  non-string entry or a non-list was first read after every model had been
+  fitted, as a bare `TypeError`, and a bare string was split into letters.
+  Each is now a `ValueError` naming the value, raised before the engine.
+  MCP clients were shielded by the tool schema; Python callers were not.
+
+- **Both bootstraps run on the declared `sequence_type`, not IQ-TREE's guess.**
+  The ML search stated the type to IQ-TREE (`-st`); the bootstrap's replicate
+  searches and the UFBoot2 run did not, so IQ-TREE worked it out from the
+  characters. `infer_tree` on a protein alignment of only A, C, G and T with
+  `model="LG"` failed with IQ-TREE's "File not found LG" (for the
+  nonparametric method, after the full ML search), and a DNA alignment dense
+  in IUPAC ambiguity codes failed with "Caught an unknown exception!". Both
+  reached an MCP client as `Error executing tool` with no reason. Every
+  engine call now carries the declared type.
+
+- **A tip keeps the label it was written with.** cogent3 names tree nodes
+  children first and reserves `edge` for unnamed ones, so a tip whose label an
+  internal node took first (`((a,b)c,(c,d),e);`), or a tip named `edge`, came
+  back renamed (`c.2`, `edge.0`). `compare_trees` then reported a taxon the
+  caller never wrote and left the real one out of the comparison, and
+  `simulate_alignment` returned a sequence named after it. The internal node
+  is renamed instead; trees where no tip was renamed are built as before.
+
+- **Text after a Newick tree's closing `;` is refused, not ignored.** The
+  parser stops at that `;`, so `compare_trees` and `simulate_alignment` given
+  two trees in one argument used the first and dropped the second unread.
+  Whitespace and a repeated `;` after the tree are still accepted.
+
+- **A non-numeric support value is refused under the argument's name.**
+  `((a,b)x/y,c,d);` reached the caller as cogent3's bare `ValueError`, which
+  did not say whether `newick_a` or `newick_b` held it.
+
+- **`thin_information` is silent for a bootstrap result with no clade.**
+  `diagnostics.collect` read a result's missing weakest support (`None`, no
+  clade at all) as 0.0, so the advisory fired and said "at least one clade
+  is unsupported" about a tree with none, against this changelog's own
+  promise that it is suppressed whenever no clade is unsupported. No tool
+  builds such a result (IQ-TREE returns a binary tree, which has a clade at
+  four taxa); Python callers of `collect` could.
+
 - **A Newick string that ends in `:` is refused by name.** `compare_trees`
   and `simulate_alignment` given a tree cut off after its last `:` (e.g.
   `((a,b),(c,d)):`) raised a bare `TypeError` from cogent3's parser, which an
@@ -29,6 +97,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   a `ValueError` naming the value; numpy integers are accepted, and values
   below 1 still return the best model alone. MCP clients were already
   shielded by the tool schema; Python callers were not.
+
+- **`engine.reproducibility` refuses an unhashable `support_method` by name.**
+  A list, set, dict or numpy array raised a bare `TypeError`
+  (`unhashable type`) from the lookup instead of the module's `ValueError`
+  ("no measured support drift for support_method ..."). Only Python callers
+  could reach it: `infer_tree` checks `support_method` before calling it.
 
 - **A lone surrogate in a sequence is refused as an unrecognised character.**
   The character check encoded each character as UTF-8 before asking cogent3,
@@ -111,6 +185,27 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   seconds unrounded. At the default 15 s interval only the decimals change.
   The message still gives whole seconds, now rounded once from the
   unrounded time, so 1.46 s reads "1 s" where it read "2 s".
+
+- **MAFFT's 600 s cap now stops MAFFT, not only its launcher.** `mafft` is a
+  shell script that runs the aligner as a child process. The cap killed the
+  script alone, so the aligner kept running with no parent after
+  `align_sequences` or `map_positions(aligned=false)` had already refused,
+  and MAFFT's scratch directory, which holds a copy of every input sequence,
+  was left in `$TMPDIR` after every timeout. MAFFT now runs in a process
+  group of its own that is killed whole on the timeout or any other
+  interruption, and its scratch directory is created inside the server's
+  private temporary directory, which is removed after every call.
+
+- **A `mafft` on PATH that cannot run is reported by `capabilities`.** A
+  script whose interpreter was missing raised `FileNotFoundError`, and
+  output that was not UTF-8 raised `UnicodeDecodeError`; either one made
+  `capabilities` fail as a whole instead of filling `aligner_error`. Both
+  are now an `aligner_error` there, and a MAFFT failure in `align_sequences`.
+
+- **`align_sequences` keeps sequence names longer than 245 characters.**
+  MAFFT truncates long names, so input the tree tools accept failed with
+  "names or order were not preserved". MAFFT is now given numbered records
+  and the names are restored by position.
 
 ## [0.10.0] — 2026-11-15
 
