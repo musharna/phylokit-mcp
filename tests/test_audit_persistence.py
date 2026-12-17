@@ -105,13 +105,6 @@ def test_a_utf8_trees_file_with_a_byte_order_mark_reads_like_one_without(tmp_pat
     assert compare_trees(trees_path=str(bom)) == expected
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "server.py:488 splits a trees_path file on every ';', including one inside "
-        "a quoted Newick label, so two valid trees are counted as four and refused"
-    ),
-)
 def test_a_trees_file_reads_the_trees_the_same_strings_give_inline(tmp_path):
     """A quoted label may hold ';' (Newick quotes exist for exactly this), and
     the inline arguments accept it. The file form of the same two trees must
@@ -198,14 +191,6 @@ def _version_fails_shim(directory: Path, real: str) -> str:
     return str(directory)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "server.py:729 writes out_path before msa.mafft_version() runs at "
-        "server.py:737; when that raises, the call fails but the file stays and "
-        "the retry is refused as 'already exists'"
-    ),
-)
 def test_align_sequences_that_fails_writes_no_out_path_file(tmp_path, monkeypatch):
     real = _real_mafft()
 

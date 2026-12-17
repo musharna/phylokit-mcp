@@ -8,6 +8,35 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **`simulate_alignment` returns one sequence per tip, or refuses the
+  labels.** IQ-TREE reads a tip label its own way: it keeps letters, digits
+  and `_-./|` and reads other punctuation as `_`. So two labels such as `a+b`
+  and `a#b` (or `a+b` and `a_b`) came back as ONE sequence, and the
+  alignment held fewer taxa than the tree; a label with a `,` in it
+  (`'a,b'`) was read as two tips; and a label with a space, a non-ASCII
+  letter or any of `():;[]` raised IQ-TREE's own error, which an MCP client
+  received as `Error executing tool`. Each is now refused before the engine
+  runs, naming the labels. A label that is renamed without colliding with
+  another (`a+b` alone) is unchanged.
+
+- **`compare_trees(trees_path=...)` reads a `;` inside a quoted label or a
+  comment as part of the tree.** It split the file on every `;`, so a tree
+  with a label such as `'a;b'` or a comment such as `[x;y]` was refused as
+  "found 3" trees, although the same tree passed inline as `newick_a` was
+  accepted. Quotes and comments are now read as the Newick parser reads them,
+  and a file that ends inside an unclosed quote or comment is refused by
+  name.
+
+- **`align_sequences(out_path=...)` creates the file only once nothing else
+  can fail.** It wrote the file and then asked MAFFT for its version; when
+  that second call failed, the call failed with the file already written, and
+  retrying it was refused because `out_path` already existed.
+
+- **`PHYLOKIT_HEARTBEAT_S` set to `nan`, `inf` or a value above Python's
+  thread-wait limit is refused when the server starts.** The server started,
+  and then every tool call failed while its engine work went on running.
+  Values of 0 or less still turn the heartbeat off.
+
 - **Path arguments work when the server's working directory has been
   deleted.** Every `fasta_path`, `trees_path` and `out_path`, absolute ones
   included, raised a bare `FileNotFoundError` (`Error executing tool` to an

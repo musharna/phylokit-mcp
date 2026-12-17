@@ -246,16 +246,27 @@ def test_simulate_alignment_rows_are_the_true_trees_tips_for_plain_labels():
     _simulated_names_match_or_refused("x.y")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "simulate_alignment passes quoted Newick labels to IQ-TREE, which does "
-        "not read quotes: 'p,q' is simulated as two taxa, 'x[y]' as x, 'x''y' "
-        "as x_y, while true_newick reports the labels given"
-    ),
+@pytest.mark.parametrize(
+    "label",
+    [
+        "'p,q'",
+        "'x[y]'",
+        pytest.param(
+            "'x''y'",
+            marks=pytest.mark.xfail(
+                strict=True,
+                raises=AssertionError,
+                reason=(
+                    "simulate_alignment passes quoted Newick labels to IQ-TREE, "
+                    "which reads a quote as '_': 'x''y' is simulated as x_y "
+                    "while true_newick reports x'y. #161 refuses only labels "
+                    "IQ-TREE cannot read or would merge; a lone renamed label "
+                    "is left for the owner's decision"
+                ),
+            ),
+        ),
+    ],
 )
-@pytest.mark.parametrize("label", ["'p,q'", "'x[y]'", "'x''y'"])
 def test_simulate_alignment_rows_match_true_newick_for_quoted_labels(label):
     """Seen failing: for `'p,q'` the FASTA has 6 rows (p, q, b, c, d, e) and
     `alignment.n_taxa` is 6, from a 5-tip tree whose `true_newick` still names
@@ -264,15 +275,6 @@ def test_simulate_alignment_rows_match_true_newick_for_quoted_labels(label):
     _simulated_names_match_or_refused(label)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "simulate_alignment accepts a quoted label with a space, ':' or ';' "
-        "that IQ-TREE's Newick reader rejects, and its IqTreeError reaches the "
-        "client as the masked 'Error executing tool simulate_alignment'"
-    ),
-)
 @pytest.mark.parametrize("label", ["'x y'", "'h:1'", "'a;b'"])
 def test_simulate_alignment_quoted_label_is_simulated_or_refused_by_name(label):
     """Seen failing: the call ends in piqtree's IqTreeError ("Expecting ')',
@@ -299,15 +301,6 @@ def test_simulate_alignment_quoted_label_is_simulated_or_refused_by_name(label):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "compare_trees' trees_path splits the file on every ';', including one "
-        "inside a quoted label or a [comment], so two valid trees are refused "
-        "as 'found 4' (or 3) though the same text inline compares"
-    ),
-)
 @pytest.mark.parametrize(
     ("a", "b"),
     [
