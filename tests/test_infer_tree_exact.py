@@ -237,13 +237,10 @@ def test_the_nonparametric_result_is_known_in_advance(monkeypatch):
     eng = _script(monkeypatch, _nonparametric_run())
     result = infer_tree(FASTA, **GOOD)
 
-    # The ML search and every replicate get the caller's model and seed. The
-    # ML search (inference.py) also states the sequence type to IQ-TREE; the
-    # replicates (bootstrap.py) do not yet.
+    # The ML search and every replicate get the caller's model and seed, and
+    # each states the sequence type to IQ-TREE rather than leaving it to guess.
     assert (
-        eng.calls
-        == [("dna", "JC", {"rand_seed": 7, "other_options": "-st DNA"})]
-        + [("dna", "JC", {"rand_seed": 7})] * 20
+        eng.calls == [("dna", "JC", {"rand_seed": 7, "other_options": "-st DNA"})] * 21
     )
     assert result == {
         "newick": ML,
@@ -300,7 +297,13 @@ def test_the_ufboot_result_is_known_in_advance(monkeypatch):
         FASTA, model="JC", replicates=1001, seed=7, support_method="ufboot"
     )
 
-    assert eng.calls == [("dna", "JC", {"rand_seed": 7, "bootstrap_replicates": 1001})]
+    assert eng.calls == [
+        (
+            "dna",
+            "JC",
+            {"rand_seed": 7, "bootstrap_replicates": 1001, "other_options": "-st DNA"},
+        )
+    ]
     assert result == {
         "newick": ML,
         "newick_with_support": (
@@ -342,7 +345,11 @@ def test_the_ufboot_result_is_known_in_advance(monkeypatch):
     }
 
     default = infer_tree(FASTA, model="JC", seed=7, support_method="ufboot")
-    assert eng.calls[1] == ("dna", "JC", {"rand_seed": 7, "bootstrap_replicates": 1000})
+    assert eng.calls[1] == (
+        "dna",
+        "JC",
+        {"rand_seed": 7, "bootstrap_replicates": 1000, "other_options": "-st DNA"},
+    )
     assert default["support"]["replicates"] == 1000
 
 
@@ -357,7 +364,7 @@ def test_called_with_only_an_alignment_the_run_is_the_documented_default(monkeyp
 
     assert [call[:3] for call in seen] == [
         ("dna", "GTR+G", {"rand_seed": 1, "other_options": "-st DNA"})
-    ] + [("dna", "GTR+G", {"rand_seed": 1})] * 100
+    ] * 101
     ml_tree = seen[0][3]
     assert result["newick"] == ml_tree.get_newick(with_distances=True)
     assert result["log_likelihood"] == ml_tree.params["lnL"] < 0
@@ -403,7 +410,7 @@ def test_a_protein_alignment_is_read_as_protein_at_every_step(monkeypatch):
     )
     assert [call[:3] for call in seen] == [
         ("protein", "LG", {"rand_seed": 3, "other_options": "-st AA"})
-    ] + [("protein", "LG", {"rand_seed": 3})] * 20
+    ] * 21
     ml_tree = seen[0][3]
     assert nonparametric["newick"] == ml_tree.get_newick(with_distances=True)
     assert nonparametric["log_likelihood"] == ml_tree.params["lnL"] < 0
@@ -416,7 +423,11 @@ def test_a_protein_alignment_is_read_as_protein_at_every_step(monkeypatch):
         fasta, model="LG", seed=3, sequence_type="protein", support_method="ufboot"
     )
     assert [call[:3] for call in seen] == [
-        ("protein", "LG", {"rand_seed": 3, "bootstrap_replicates": 1000})
+        (
+            "protein",
+            "LG",
+            {"rand_seed": 3, "bootstrap_replicates": 1000, "other_options": "-st AA"},
+        )
     ]
     ml_tree = seen[0][3]
     assert ufboot["newick"] == ml_tree.get_newick(with_distances=True)

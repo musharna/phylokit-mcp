@@ -87,18 +87,35 @@ def test_with_a_result_it_explains_an_unsupported_clade_and_is_silent_otherwise(
     the method's line. On a thin alignment: the weakest clade exactly on 0.70
     or above it is silence; just below it, or at zero (falsy, so `or 0.0`
     must not replace it with anything larger), is the advisory with the
-    explaining tail.
-
-    A result with no clade at all (`min_support` None) also fires, saying
-    "at least one clade is unsupported" when there is none. No tool can
-    build that result, since IQ-TREE returns a binary tree, so it is left
-    unpinned rather than pinned as right."""
+    explaining tail."""
     thin = _stats(3, constant=7)
     assert thin_information(thin, _result([1.0, 0.7])) is None
     assert thin_information(thin, _result([1.0, 1.0])) is None
     fired = _advisory(3, "0.6", 10, EXPLAINED)
     assert thin_information(thin, _result([1.0, 0.69])) == fired
     assert thin_information(thin, _result([1.0, 0.0])) == fired
+
+
+def test_a_result_with_no_clade_has_nothing_unsupported_to_explain():
+    """A result with no clade at all (`min_support` None, which `_summarise`
+    and `bootstrap_support` both build when the ML tree has no split) has no
+    unsupported clade, so the advisory is silent: the CHANGELOG says it "is
+    suppressed whenever no clade is unsupported", and its tail would otherwise
+    claim "at least one clade is unsupported" about a tree with none. It used
+    to read None as 0.0 support and fire. No tool builds this result today
+    (IQ-TREE returns a binary tree, and four taxa give it one split), but
+    `collect` is public and takes any `BootstrapResult`.
+
+    Positive controls on the same thin alignment: the forecast still fires
+    with no result, and a result whose one clade is unsupported still fires
+    the explaining tail."""
+    thin = _stats(3, constant=7)
+    empty = _result([])
+    assert (empty.n_ml_clades, empty.min_support) == (0, None)
+    assert thin_information(thin, empty) is None
+    assert thin_information(thin, _result([], UFBOOT)) is None
+    assert thin_information(thin) == _advisory(3, "0.6", 10, FORECAST)
+    assert thin_information(thin, _result([0.5])) == _advisory(3, "0.6", 10, EXPLAINED)
 
 
 def test_the_line_is_the_results_own_not_the_nonparametric_one():
