@@ -483,11 +483,6 @@ def test_the_installed_entry_point_confines_paths_to_its_roots(tmp_path):
 # --------------------------------------------------------------- found bugs
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="simulate_alignment passes a quoted tip label with a space to IQ-TREE, which crashes; the caller sees only 'Error executing tool'",
-)
 def test_a_tip_label_with_a_space_is_refused_with_its_name_not_a_masked_crash():
     """`'Homo sapiens'` is valid Newick and parse_newick accepts it, but IQ-TREE
     does not read quotes: its IqTreeError ("Expecting ')'") is not the long-
@@ -519,11 +514,6 @@ def test_a_tip_label_with_a_space_is_refused_with_its_name_not_a_masked_crash():
     assert "Homo sapiens" in msg, msg
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="simulate_alignment with quoted label 'a,b' simulates a 6-taxon tree but returns the 5-taxon tree as true_newick",
-)
 def test_simulated_rows_are_the_tips_of_the_tree_returned_as_true():
     """IQ-TREE reads the quoted label `'a,b'` as two tips, a and b, so the
     simulation runs on a different tree from the one returned as `true_newick`
@@ -613,11 +603,6 @@ def test_a_file_saved_with_a_byte_order_mark_reads_like_one_without(tmp_path):
     assert got == expected_trees
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="trees_path splits on every ';', so a quoted label containing ';' is counted as extra trees and refused",
-)
 def test_trees_path_reads_a_quoted_semicolon_like_the_inline_call(tmp_path):
     """`_two_trees` splits the file on ';' before any Newick parsing, so two
     trees that compare inline are refused from a file as "found 4". Positive

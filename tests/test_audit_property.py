@@ -696,12 +696,6 @@ def test_a_trees_file_compares_exactly_as_the_two_strings_do(a, b, tmp_path):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="_two_trees splits a trees_path file on every ';', including one "
-    "inside a quoted label or a [comment]",
-)
 @pytest.mark.parametrize(
     "a, b, n_taxa, rf",
     [

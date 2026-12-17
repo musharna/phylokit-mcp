@@ -259,36 +259,12 @@ def test_heartbeat_valid_settings_serve_a_real_call(value):
     [
         pytest.param(
             "nan",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "PHYLOKIT_HEARTBEAT_S=nan is accepted at startup, then every "
-                    "tool call over stdio fails with 'Invalid value NaN (not a "
-                    "number)' from Thread.join, reported as a refusal"
-                ),
-            ),
         ),
         pytest.param(
             "inf",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "PHYLOKIT_HEARTBEAT_S=inf is accepted at startup, then every "
-                    "tool call fails with a bare 'Error executing tool <name>' "
-                    "(OverflowError in Thread.join)"
-                ),
-            ),
         ),
         pytest.param(
             "1e300",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "PHYLOKIT_HEARTBEAT_S=1e300 is accepted at startup, then every "
-                    "tool call fails with a bare 'Error executing tool <name>' "
-                    "(OverflowError in Thread.join)"
-                ),
-            ),
         ),
     ],
 )
