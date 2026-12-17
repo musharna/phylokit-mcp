@@ -176,8 +176,12 @@ def validate_seed(seed: int) -> None:
 
 
 def reproducibility(support_method: str) -> dict:
-    """What a repeat of this call can and cannot reproduce, for its method."""
-    if support_method not in _CLAIMS:
+    """What a repeat of this call can and cannot reproduce, for its method.
+
+    Only a str is looked up: a dict lookup hashes its key, so an unhashable
+    method (a list, a set) raised a bare TypeError instead of this refusal.
+    """
+    if not isinstance(support_method, str) or support_method not in _CLAIMS:
         raise ValueError(
             f"no measured support drift for support_method {support_method!r}"
         )
