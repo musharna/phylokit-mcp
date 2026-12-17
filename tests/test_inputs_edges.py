@@ -84,9 +84,16 @@ def test_absolute_paths_still_work_when_the_working_directory_is_gone(
         lambda: write_new_file("new.fa", TEXT, "out_path"),
     ):
         msg = _refused(call)
-        assert "working directory no longer exists" in msg, msg
+        assert "working directory cannot be determined (" in msg, msg
+        assert "No such file or directory" in msg, msg  # the real cause
         assert "give an absolute path" in msg, msg
     assert not (base / "new.fa").exists()
+    # A `~user` that cannot be expanded is refused without offering the
+    # working directory it no longer has.
+    msg = _refused(lambda: read_path("~no_such_user_zz/x.fa", "fasta_path"))
+    assert msg.endswith(
+        "cannot be determined on the server's host. Give an absolute path."
+    ), msg
 
 
 # --- a write that fails part way ------------------------------------------

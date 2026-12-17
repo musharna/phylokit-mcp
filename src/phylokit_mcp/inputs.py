@@ -93,8 +93,8 @@ def _require_fd_inside(
 
 
 def _working_directory() -> str | None:
-    """This process's working directory, or None when it has been deleted
-    (`os.getcwd` then raises FileNotFoundError: there is no name to give)."""
+    """This process's working directory, or None when it cannot be named
+    (deleted, or a directory above it no longer searchable)."""
     try:
         return os.getcwd()
     except OSError:
@@ -144,13 +144,14 @@ def _as_path(path: str, param: str, what: str) -> tuple[Path, str]:
         ) from None
     if p.is_absolute():
         return p, str(p)
-    cwd = _working_directory()
-    if cwd is None:
+    try:
+        cwd = os.getcwd()
+    except OSError as exc:  # deleted, or above it no longer searchable
         raise InputFileError(
-            f"{param}: {p} is relative, but the server's working directory no "
-            "longer exists, so there is nothing to resolve it against; give an "
-            "absolute path."
-        )
+            f"{param}: {p} is relative, but the server's working directory "
+            f"cannot be determined ({exc}), so there is nothing to resolve it "
+            "against; give an absolute path."
+        ) from None
     return (
         p,
         f"{p} (relative paths resolve against the server's working directory, {cwd})",
