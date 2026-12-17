@@ -98,6 +98,7 @@ class _Session:
         )
         self.next_id = 1
         self.exited: int | None = None
+        self.final_stderr = ""  # set by close(), once the process has exited
         reply = self._request(
             "initialize",
             {
@@ -161,18 +162,31 @@ class _Session:
         return self.err.read()
 
     def close(self) -> int:
-        if self.proc.stdin and not self.proc.stdin.closed:
-            try:
-                self.proc.stdin.close()
-            except BrokenPipeError:
-                pass
+        """Close stdin (the EOF a client ends a session with), wait for the
+        exit, and keep everything the process wrote to stderr, shutdown
+        included, in `final_stderr`. Every pipe and file is closed after.
+
+        stderr is read only once the process has exited: read before, it
+        cannot show what the shutdown itself printed. Idempotent."""
+        if self.err.closed:
+            return self.proc.returncode
         try:
-            return self.proc.wait(timeout=CEILING)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-            self.proc.wait()
-            raise
+            if self.proc.stdin and not self.proc.stdin.closed:
+                try:
+                    self.proc.stdin.close()
+                except BrokenPipeError:
+                    pass
+            try:
+                rc = self.proc.wait(timeout=CEILING)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+                raise
+            self.final_stderr = self.stderr()
+            return rc
         finally:
+            if self.proc.stdout:
+                self.proc.stdout.close()
             self.err.close()
 
 
@@ -236,16 +250,16 @@ def test_a_usage_error_exits_2_on_stderr_and_leaves_stdout_empty(argv, message):
 def test_eof_on_stdin_exits_zero_and_silent_after_a_handshake(tmp_path):
     """A client ends a stdio server by closing its stdin. That must be a clean
     exit with nothing on stderr: a traceback here is what a client log shows
-    as a server crash on every shutdown."""
+    as a server crash on every shutdown. stderr is read after the exit, so it
+    holds what the shutdown printed, not only what preceded it."""
     idle = _run([], cwd=tmp_path)
     assert (idle.returncode, idle.stdout, idle.stderr) == (0, "", "")
 
     s = _Session([], cwd=tmp_path)
     assert s.exited is None
     assert s.server_name == "phylokit-mcp"
-    err = s.stderr()
-    assert s.close() == 0
-    assert err == ""
+    rc = s.close()  # sends the EOF and waits for the exit
+    assert (rc, s.final_stderr) == (0, "")
 
 
 # --- --root as a process sees it ---------------------------------------------
@@ -311,10 +325,9 @@ def test_an_empty_root_does_not_open_the_whole_filesystem(layout):
 
     s = _Session(["--root", ""], cwd="/")
     if s.exited is not None:
-        rc, err = s.exited, s.stderr()
         s.close()
-        assert rc == 2, err
-        assert "--root" in err
+        assert s.exited == 2, s.final_stderr
+        assert "--root" in s.final_stderr
         return
     try:
         got = s.compare(str(outside / "trees.nwk"))
@@ -381,8 +394,8 @@ def test_ctrl_c_stops_an_idle_server_without_a_traceback(tmp_path):
     assert s.server_name == "phylokit-mcp"
     s.proc.send_signal(signal.SIGTERM)
     assert s.proc.wait(timeout=CEILING) == -signal.SIGTERM
-    assert s.stderr() == ""
-    s.close()
+    assert s.close() == -signal.SIGTERM
+    assert s.final_stderr == ""
 
     s = _Session([], cwd=tmp_path)
     assert s.exited is None
@@ -391,12 +404,10 @@ def test_ctrl_c_stops_an_idle_server_without_a_traceback(tmp_path):
         rc = s.proc.wait(timeout=30)
     except subprocess.TimeoutExpired:
         rc = None
-    if rc is None:
-        # Free the blocked read so the process ends and its stderr is complete.
-        s.close()
-    err = s.stderr() if not s.err.closed else ""
-    if not s.err.closed:
-        s.close()
+    # Frees a blocked read if it is still running; either way, stderr is read
+    # after the exit, so it holds whatever the shutdown printed.
+    s.close()
+    err = s.final_stderr
     assert rc is not None, "still running 30 s after SIGINT"
     # Died of the signal, or exited 128+SIGINT: either is the convention.
     assert rc in (-signal.SIGINT, 128 + signal.SIGINT), (rc, err[-500:])
