@@ -3,9 +3,13 @@ the bad input, and nothing swallowed.
 
 Every test drives the real engine (piqtree 0.8.3 / IQ-TREE 3) or an MCP client,
 and every refusal sits beside a call that must still succeed. Bugs found are
-kept as `xfail(strict=True)` with `raises=` set to the exception the bug
-produces, so a test that fails for any other reason is reported as a failure,
-and a fix turns the test into an XPASS that must be acknowledged.
+kept as `xfail(strict=True, raises=KnownBug)`. `KnownBug` is raised only at the
+line that observes the bug, and only when what it sees is the bug's own
+exception or text (`reproduces`). So a positive control that breaks, even with
+the same exception type as the bug, is reported as a failure, not absorbed as
+the expected one; and a fix turns the test into an XPASS that must be
+acknowledged. Three bugs this audit found were fixed on main while it was in
+review (#160, #162, #167); their tests now run unmarked, as regression tests.
 
 What an MCP caller sees for a non-ValueError ("a masked crash") is the single
 line `Error executing tool <name>`; `_surfaces_refusals` converts ValueError
@@ -15,6 +19,8 @@ coming back as one of piqtree's exceptions, which are not ValueErrors.
 
 from __future__ import annotations
 
+import contextlib
+from collections.abc import Iterator
 from typing import Any
 
 import anyio
@@ -66,6 +72,22 @@ def _mcp(*calls: tuple[str, dict[str, Any]]):
 
 def _text(result) -> str:
     return result.content[0].text if result.content else ""
+
+
+class KnownBug(Exception):
+    """The bug a strict xfail names, observed. Raised nowhere else, so the xfail
+    cannot absorb an unrelated failure of the same type (see the docstring)."""
+
+
+@contextlib.contextmanager
+def reproduces(exc_type: type[BaseException], text: str) -> Iterator[None]:
+    """Turn `exc_type` carrying `text` into KnownBug; anything else propagates."""
+    try:
+        yield
+    except exc_type as exc:
+        if text not in str(exc):
+            raise
+        raise KnownBug(f"{type(exc).__name__}: {exc}") from exc
 
 
 # ---------------------------------------------------------------------------
@@ -137,7 +159,7 @@ THIN = {
 
 @pytest.mark.xfail(
     strict=True,
-    raises=ParseIqTreeError,
+    raises=KnownBug,
     reason=(
         "bootstrap.py:206: a replicate that resamples to identical rows makes "
         "IQ-TREE fail ('likelihood not found'), crashing infer_tree after the ML "
@@ -148,55 +170,61 @@ def test_a_bootstrap_replicate_with_identical_rows_does_not_crash_infer_tree():
     # The input is valid for infer_tree: one informative site.
     assert parsimony_informative(THIN, "dna") == 1
     require_phylogenetic_signal(THIN, "dna")
-    # The mechanism: with seed 1, some of the 100 replicates miss column 0, and
-    # every row of such a replicate is the same string.
+    # The mechanism: with seed 1, some of the 100 replicates draw no copy of
+    # column 0, and those, exactly, are the replicates whose rows are all the
+    # same string. The column draws are replayed from the same generator,
+    # one `integers` call per replicate as `resample_columns` makes them.
+    n_sites = len(THIN["a"])
     rng = np.random.default_rng(1)
     replicates = [resample_columns(THIN, rng) for _ in range(100)]
-    identical = [r for r in replicates if len(set(r.values())) == 1]
+    replay = np.random.default_rng(1)
+    draws = [replay.integers(0, n_sites, size=n_sites) for _ in range(100)]
+    assert all(
+        r == {nm: "".join(THIN[nm][i] for i in d) for nm in THIN}
+        for r, d in zip(replicates, draws, strict=True)
+    )
+    without_column_0 = [i for i, d in enumerate(draws) if 0 not in d]
+    identical = [i for i, r in enumerate(replicates) if len(set(r.values())) == 1]
+    assert without_column_0 == identical
     assert len(identical) > 0
     # Positive control: UFBoot2 resamples inside IQ-TREE and answers.
     ufboot = server.infer_tree(_fasta(THIN), model="JC", support_method="ufboot")
     assert [c["clade"] for c in ufboot["support"]["clades"]] == ["c|d"]
     # The bug: the nonparametric bootstrap raises piqtree's ParseIqTreeError,
     # which an MCP caller receives as `Error executing tool infer_tree`.
-    result = server.infer_tree(_fasta(THIN), model="JC", replicates=100, seed=1)
+    with reproduces(ParseIqTreeError, "likelihood not found"):
+        result = server.infer_tree(_fasta(THIN), model="JC", replicates=100, seed=1)
     assert [c["clade"] for c in result["support"]["clades"]] == ["c|d"]
     assert 0.0 < result["support"]["clades"][0]["support"] <= 1.0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=IqTreeError,
-    reason=(
-        "bootstrap.py:206 omits -st: a 2-site alignment (AA/AA/CC/CC) builds its "
-        "ML tree, then every replicate fails 'Caught an unknown exception!'"
-    ),
-)
-def test_a_two_site_alignment_is_bootstrapped_or_refused_by_name():
+def test_a_two_site_alignment_is_bootstrapped():
+    """Regression test. Found by this audit as a strict xfail: the bootstrap's
+    replicates passed IQ-TREE no sequence type, so on AA/AA/CC/CC every one
+    failed with "Caught an unknown exception!" (a masked crash) after the ML
+    tree had been built. Fixed on main by #160, which passes `-st`."""
     rows = {"a": "AA", "b": "AA", "c": "CC", "d": "CC"}
     # Positive control: the same rows with a third column infer.
     three = server.infer_tree(
         _fasta({k: v + v[0] for k, v in rows.items()}), model="JC", replicates=20
     )
     assert [c["clade"] for c in three["support"]["clades"]] == ["c|d"]
-    # The mechanism: the ML step, which passes `-st DNA`, builds this tree; only
-    # the bootstrap's replicates, which pass no sequence type, fail.
+    # The ML step builds a tree on the two columns.
     ml = build_ml_tree(rows, "JC", seed=1)
     assert sorted(ml.get_tip_names()) == ["a", "b", "c", "d"]
-    # The bug: neither a tree nor a refusal naming the cause; IQ-TREE's
-    # "Caught an unknown exception!" escapes as a masked crash.
-    try:
-        result = server.infer_tree(_fasta(rows), model="JC", replicates=20)
-    except AlignmentError as exc:
-        assert "site" in str(exc)
-    else:
-        assert [c["clade"] for c in result["support"]["clades"]] == ["c|d"]
+    # And so does every replicate: each resample of two identical-pattern
+    # columns is the alignment itself, so the one clade is in all 20.
+    result = server.infer_tree(_fasta(rows), model="JC", replicates=20)
+    assert result["support"]["clades"] == [
+        {"taxa": ["c", "d"], "clade": "c|d", "support": 1.0, "in_ml_tree": True}
+    ]
 
 
 # A row of nothing but missing data. validate() accepts it (every character is
 # in the alphabet and the rows are equal length); IQ-TREE refuses the alignment
 # with "Some sequences (see above) are problematic", pointing at log output the
 # server sends to /dev/null.
+PROBLEMATIC = "Some sequences (see above) are problematic"
 FIVE = {
     "a": "ACGTACGTAAGG",
     "b": "ACGTACGTTAGG",
@@ -207,7 +235,7 @@ FIVE = {
 
 @pytest.mark.xfail(
     strict=True,
-    raises=IqTreeError,
+    raises=KnownBug,
     reason=(
         "alignment.py:121 validate() accepts a row of only gaps/missing data; "
         "IQ-TREE rejects it as IqTreeError, a masked crash that names no row"
@@ -220,14 +248,14 @@ def test_a_row_of_only_missing_data_is_refused_naming_the_row(missing):
     ok = server.infer_tree(_fasta(good), model="JC", replicates=20)
     assert ok["alignment"]["n_taxa"] == 5
     empty = {**FIVE, "d": missing * 12}
-    with pytest.raises(AlignmentError) as exc:
+    with reproduces(IqTreeError, PROBLEMATIC), pytest.raises(AlignmentError) as exc:
         server.infer_tree(_fasta(empty), model="JC", replicates=20)
     assert "'d'" in str(exc.value)
 
 
 @pytest.mark.xfail(
     strict=True,
-    raises=IqTreeError,
+    raises=KnownBug,
     reason=(
         "select_substitution_model, too: a row of only gaps reaches ModelFinder "
         "and comes back as IqTreeError, naming no row"
@@ -237,14 +265,14 @@ def test_select_refuses_a_row_of_only_gaps_naming_the_row():
     good = {**FIVE, "d": "ACCTACGTAAGC"}
     ok = server.select_substitution_model(_fasta(good), top_n=1)
     assert ok["alignment"]["n_taxa"] == 5
-    with pytest.raises(AlignmentError) as exc:
+    with reproduces(IqTreeError, PROBLEMATIC), pytest.raises(AlignmentError) as exc:
         server.select_substitution_model(_fasta({**FIVE, "d": "-" * 12}))
     assert "'d'" in str(exc.value)
 
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=KnownBug,
     reason=(
         "the all-gap row above, as an MCP caller sees it: the bare line "
         "'Error executing tool infer_tree', with the reason dropped"
@@ -262,7 +290,9 @@ def test_a_row_of_only_gaps_reaches_an_mcp_caller_with_its_reason():
     assert not ok.is_error
     assert ok.structured_content["alignment"]["n_taxa"] == 5
     assert refused.is_error
-    assert _text(refused) != "Error executing tool infer_tree"
+    # The bug, observed: the reason is dropped and only the bare line arrives.
+    if _text(refused) == "Error executing tool infer_tree":
+        raise KnownBug(_text(refused))
     assert "'d'" in _text(refused)
 
 
@@ -279,7 +309,7 @@ def _snp_alignment() -> str:
 
 @pytest.mark.xfail(
     strict=True,
-    raises=ValueError,
+    raises=KnownBug,
     reason=(
         "inference.py:332/390: on a variable-sites-only alignment "
         "select_substitution_model names an '+ASC' model best, and infer_tree "
@@ -299,33 +329,37 @@ def test_infer_tree_accepts_the_model_select_substitution_model_names_best():
     # and so infer_tree, does not accept.
     selection = server.select_substitution_model(fasta)
     assert selection["alignment"]["n_sites"] == n_sites
-    result = server.infer_tree(fasta, model=selection["best_model"], replicates=20)
+    with reproduces(ValueError, "contains unexpected component"):
+        result = server.infer_tree(fasta, model=selection["best_model"], replicates=20)
     assert result["model"] == selection["best_model"]
 
 
 @pytest.mark.xfail(
     strict=True,
-    raises=IqTreeError,
+    raises=KnownBug,
     reason=(
         "inference.py:356 checks only finiteness: a wrong number of rates "
         "('GTR{1,2}') or a negative rate ('HKY{-2}') reaches IQ-TREE and comes "
         "back as IqTreeError, a masked crash"
     ),
 )
-@pytest.mark.parametrize("model", ["GTR{1,2}", "HKY{-2}"])
-def test_an_unusable_fixed_rate_is_refused_before_the_engine(model):
+@pytest.mark.parametrize(
+    ("model", "engine_error"),
+    [("GTR{1,2}", "Unexpected end of string"), ("HKY{-2}", "Negative rates found")],
+)
+def test_an_unusable_fixed_rate_is_refused_before_the_engine(model, engine_error):
     # Positive controls: the same models with a usable rate list.
     for usable in ("GTR{1,2,3,4,5}", "HKY{2}"):
         ok = server.simulate_alignment(TRUE_NEWICK, model=usable, length=30)
         assert ok["model"] == usable
-    with pytest.raises(ValueError) as exc:
+    with reproduces(IqTreeError, engine_error), pytest.raises(ValueError) as exc:
         server.simulate_alignment(TRUE_NEWICK, model=model, length=30)
     assert model in str(exc.value)
 
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=KnownBug,
     reason=(
         "inference.py:390 passes piqtree's float() error through: 'HKY{1,x}' and "
         "'GTR{}' are refused as \"could not convert string to float\", naming "
@@ -350,30 +384,30 @@ def test_a_non_numeric_rate_is_refused_naming_the_model(model, value):
     assert refused.is_error
     assert _text(refused) != "Error executing tool simulate_alignment"
     assert value in _text(refused)
-    assert model in _text(refused)
+    # The bug, observed: the text names neither the model nor the argument.
+    if model not in _text(refused):
+        raise KnownBug(_text(refused))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=pytest.fail.Exception,
-    reason=(
-        "newick.py:59: cogent3 stops at the first ';', so a second tree pasted "
-        "into newick_a is silently dropped and the first is compared alone"
-    ),
-)
 def test_text_after_the_tree_is_refused_not_dropped():
+    """Regression test. Found by this audit as a strict xfail: cogent3 stops at
+    the first ';', so a second tree pasted into newick_a was silently dropped
+    and the first compared alone. Fixed on main by #167."""
     first, second = "((a,b),(c,d),e);", "((a,c),(b,d),e);"
     # Positive control: each tree alone compares.
     alone = server.compare_trees(first, second)
     assert alone["robinson_foulds"] == 4
     with pytest.raises(TreeInputError) as exc:
         server.compare_trees(first + second, second)
-    assert str(exc.value).startswith("newick_a ")
+    assert str(exc.value) == (
+        "newick_a holds text after the ';' that ends its tree. Give one tree; the "
+        "parser stops at that ';' and would otherwise ignore the rest unread."
+    )
 
 
 @pytest.mark.xfail(
     strict=True,
-    raises=ValueError,
+    raises=KnownBug,
     reason=(
         "server.py:488 _two_trees splits on every ';', including one inside a "
         "quoted label, so a file of two valid trees is refused as 'found 4'"
@@ -388,23 +422,19 @@ def test_a_trees_path_file_with_a_quoted_semicolon_compares_like_the_inline_tree
     assert inline["shared_taxa"] == 5
     path = tmp_path / "trees.nwk"
     path.write_text(f"{a}\n{b}\n", encoding="utf-8")
-    assert server.compare_trees(trees_path=str(path)) == inline
+    with reproduces(ValueError, "found 4."):
+        from_file = server.compare_trees(trees_path=str(path))
+    assert from_file == inline
 
 
 class _EngineReached(Exception):
     """Raised by the stand-in engine: the model was not refused first."""
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_EngineReached,
-    reason=(
-        "inference.py:356 accepts a finite but absurd gamma shape: "
-        "'JC+G{1e300}' is passed to IQ-TREE, which had not answered a 7-taxon, "
-        "200-site simulation after 15 min"
-    ),
-)
 def test_an_absurd_gamma_shape_is_refused_before_the_engine(monkeypatch):
+    """Regression test. Found by this audit as a strict xfail: 'JC+G{1e300}'
+    passed the finiteness check and IQ-TREE had not answered a 7-taxon, 200-site
+    simulation after 15 min, holding the engine lock. Fixed on main by #162."""
     # Positive control, on the real engine: a large but sane shape simulates.
     ok = server.simulate_alignment(TRUE_NEWICK, model="JC+G{1000}", length=30)
     assert ok["model"] == "JC+G{1000}"
@@ -414,5 +444,10 @@ def test_an_absurd_gamma_shape_is_refused_before_the_engine(monkeypatch):
 
     # The call itself does not return, so the engine is replaced for the bug.
     monkeypatch.setattr(server.engine.piqtree(), "simulate_alignment", engine)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError) as exc:
         server.simulate_alignment(TRUE_NEWICK, model="JC+G{1e300}", length=30)
+    assert type(exc.value) is ValueError
+    assert str(exc.value).startswith(
+        "Model 'JC+G{1e300}' fixes the gamma shape at 1e+300, outside the 0.02 "
+        "to 1e+10 that IQ-TREE fits as given"
+    )
