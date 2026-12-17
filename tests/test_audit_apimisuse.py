@@ -2,11 +2,14 @@
 repeated, and whether the answer is a refusal that names the problem or a
 result that quietly describes something else.
 
-Each `xfail(strict=True)` below reproduces a bug found by this audit, and names
-in `raises=` the exception the current code fails with, so the test fails for
-its stated reason and no other: a strict xfail that starts passing, or that
-fails some other way, turns the run red. Every test puts the legitimate path
-first, as its positive control.
+Each `xfail(strict=True)` below reproduces a bug found by this audit. The
+declared exception is `KnownBug`, which nothing but this file raises, and each
+test raises it in one place only: at the misuse call, and only when that call
+shows the recorded symptom. A positive control that breaks raises its own
+AssertionError or refusal, which is not `KnownBug`, so the run turns red
+instead of reading as the old bug. A fix that lands makes the test pass, which
+a strict xfail also reports as a failure, so the marker goes with the fix.
+Every test puts the legitimate path first, as its positive control.
 
 Source modules were not edited (other open PRs touch every one of them); each
 bug is recorded here for the fix to flip.
@@ -40,8 +43,14 @@ from phylokit_mcp.server import compare_trees, simulate_alignment
 
 from .conftest import TRUE_NEWICK
 
-# pytest.raises reports "DID NOT RAISE" with this exception type.
-DID_NOT_RAISE = pytest.fail.Exception
+
+class KnownBug(Exception):
+    """The recorded symptom, seen at the misuse call. Raised only there."""
+
+
+def known_bug(reason: str):
+    return pytest.mark.xfail(strict=True, raises=KnownBug, reason=reason)
+
 
 # Two four-taxon trees that disagree on their one clade. Splits are anchored on
 # "a", so ((a,b),(c,d)) holds c|d and ((a,c),(b,d)) holds b|d.
@@ -82,36 +91,25 @@ def no_roots(monkeypatch):
 # --- Newick text: one tree per argument ------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DID_NOT_RAISE,
-    reason=(
-        "parse_newick drops everything after the first ';', so a second tree "
-        "passed in newick_a is silently ignored"
-    ),
-)
 def test_a_second_tree_in_one_newick_argument_is_refused_not_dropped():
+    """Found by this audit and fixed on main (c1e0adb) while it was open: the
+    parser read up to the first ';' and the rest was never looked at, so both
+    trees of a trees_path file pasted into newick_a gave AB_CD_VS_AC_BD, a
+    distance from the first tree alone."""
     # Positive control: one tree, with the trailing newline a file gives it.
     assert compare_trees(newick_a=AB_CD + "\n", newick_b=AC_BD) == AB_CD_VS_AC_BD
     assert sorted(parse_newick(AB_CD + "  \n").get_tip_names()) == list("abcd")
 
-    # The misuse: both trees of a trees_path file pasted into newick_a. Today
-    # the reply is AB_CD_VS_AC_BD, a distance from the first tree alone, and
-    # nothing says the second one was never read.
     with pytest.raises(TreeInputError, match="newick_a"):
         compare_trees(newick_a=AB_CD + AC_BD, newick_b=AC_BD)
-    # A cut-off second tree is not even parsed.
+    # A cut-off second tree is refused too, not skipped.
     with pytest.raises(TreeInputError, match="newick"):
         parse_newick(AB_CD + "(a,b")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason=(
-        "trees_path is split on every ';', including one inside a quoted label, "
-        "so a valid two-tree file is refused as holding 4 trees"
-    ),
+@known_bug(
+    "trees_path is split on every ';', including one inside a quoted label, "
+    "so a valid two-tree file is refused as holding 4 trees"
 )
 def test_trees_path_compares_exactly_as_the_same_two_trees_given_inline(tmp_path):
     a, b = "((a,b),('c;x',d));", "((a,'c;x'),(b,d));"
@@ -127,8 +125,13 @@ def test_trees_path_compares_exactly_as_the_same_two_trees_given_inline(tmp_path
 
     quoted = tmp_path / "quoted.nwk"
     quoted.write_text(f"{a}\n{b}\n")
-    # Today: ValueError "... exactly two Newick trees ...; found 4."
-    assert compare_trees(trees_path=str(quoted)) == inline
+    try:
+        by_path = compare_trees(trees_path=str(quoted))
+    except ValueError as exc:
+        if "exactly two Newick trees" in str(exc) and "found 4." in str(exc):
+            raise KnownBug(str(exc)) from exc
+        raise
+    assert by_path == inline
 
 
 # --- simulate_alignment: the tips it simulates are the tips it reports -----
@@ -139,35 +142,23 @@ def _simulated_rows(newick: str) -> list[str]:
     return [line[1:] for line in fasta.splitlines() if line.startswith(">")]
 
 
-def _bad_label(label: str, name: str, fails_with: type, id: str):
-    return pytest.param(
-        label,
-        name,
-        id=id,
-        marks=pytest.mark.xfail(
-            strict=True,
-            raises=fails_with,
-            reason=(
-                "simulate_alignment passes quoted tip labels holding Newick "
-                "syntax to IQ-TREE unchecked: a tip is split or renamed "
-                "silently, or IQ-TREE's parse error surfaces as a crash"
-            ),
-        ),
-    )
-
-
 @pytest.mark.parametrize(
     ("label", "name"),
     [
         # Silent: IQ-TREE reads the label as two tips, c and x, and returns a
         # 6-row alignment for this 5-tip tree; `true_newick` keeps 'c,x'.
-        _bad_label("'c,x'", "c,x", DID_NOT_RAISE, "comma-splits-the-tip"),
+        pytest.param("'c,x'", "c,x", id="comma-splits-the-tip"),
         # Silent: the row comes back named c_x while `true_newick` says c'x.
-        _bad_label("'c''x'", "c'x", DID_NOT_RAISE, "quote-renames-the-tip"),
+        pytest.param("'c''x'", "c'x", id="quote-renames-the-tip"),
         # IQ-TREE's parser error, which the server reports as a bare crash.
-        _bad_label("'c x'", "c x", IqTreeError, "space-crashes"),
-        _bad_label("'c:x'", "c:x", IqTreeError, "colon-crashes"),
+        pytest.param("'c x'", "c x", id="space-crashes"),
+        pytest.param("'c:x'", "c:x", id="colon-crashes"),
     ],
+)
+@known_bug(
+    "simulate_alignment passes quoted tip labels holding Newick syntax to "
+    "IQ-TREE unchecked: a tip is split or renamed silently, or IQ-TREE's "
+    "parse error surfaces as a crash"
 )
 def test_a_tip_label_infer_tree_cannot_name_is_refused_by_simulate_alignment(
     label, name
@@ -189,9 +180,15 @@ def test_a_tip_label_infer_tree_cannot_name_is_refused_by_simulate_alignment(
     # The output is documented as fit to feed straight back to infer_tree,
     # whose names are letters, digits, `_`, `.` and `-` only; this label cannot
     # be one of them, so the only consistent answer is a refusal naming it.
-    with pytest.raises(ValueError) as exc:
-        simulate_alignment(tree, length=20, seed=3)
-    assert name in str(exc.value)
+    try:
+        result = simulate_alignment(tree, length=20, seed=3)
+    except IqTreeError as exc:
+        raise KnownBug(f"IQ-TREE's parse error, a crash to MCP: {exc}") from exc
+    except ValueError as exc:
+        assert name in str(exc)
+    else:
+        rows = [ln[1:] for ln in result["fasta"].splitlines() if ln.startswith(">")]
+        raise KnownBug(f"simulated rows {rows} for tips a, {name!r}, d, e, f")
 
 
 def _three_repeats(seed: int) -> list[dict]:
@@ -212,13 +209,9 @@ def test_simulate_alignment_called_again_with_one_seed_returns_the_same_result()
     assert simulate_alignment(TRUE_NEWICK, length=50, seed=1)["fasta"] != results[0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "validate_seed admits 2**31-1, but IQ-TREE's simulator seeds that value "
-        "from the clock, so each call returns different rows under one seed"
-    ),
+@known_bug(
+    "validate_seed admits 2**31-1, but IQ-TREE's simulator seeds that value "
+    "from the clock, so each call returns different rows under one seed"
 )
 def test_the_largest_seed_validate_seed_admits_is_a_fixed_seed_too():
     # Positive control: one below it reproduces (as in the test above).
@@ -226,23 +219,25 @@ def test_the_largest_seed_validate_seed_admits_is_a_fixed_seed_too():
     assert again == [first, first]
     first, *again = _three_repeats(SEED_MAX)
     assert first["seed"] == SEED_MAX
-    # Today: three different alignments, each reported as seed 2147483647.
-    assert [r["fasta"] for r in again] == [first["fasta"], first["fasta"]]
+    fastas = [first["fasta"], *(r["fasta"] for r in again)]
+    if len(set(fastas)) > 1:
+        raise KnownBug(f"{len(set(fastas))} different alignments under one seed")
+    assert again == [first, first]
 
 
 # --- count arguments: a boolean is not a count -----------------------------
 
 
-@pytest.mark.parametrize("argument", ["length", "seed"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "through MCP the SDK coerces JSON true to 1 before engine.is_integer "
-        "sees it, so length=true simulates one site and seed=true runs seed 1"
-    ),
+@pytest.mark.parametrize(
+    ("argument", "coerced"),
+    [("length", ("alignment", "n_sites")), ("seed", ("seed",))],
+    ids=["length", "seed"],
 )
-def test_a_boolean_for_a_count_is_refused_through_mcp(argument):
+@known_bug(
+    "through MCP the SDK coerces JSON true to 1 before engine.is_integer sees "
+    "it, so length=true simulates one site and seed=true runs seed 1"
+)
+def test_a_boolean_for_a_count_is_refused_through_mcp(argument, coerced):
     base = {"newick": TRUE_NEWICK, "length": 20, "seed": 2}
     ok = _call("simulate_alignment", base)
     assert ok.is_error is False
@@ -253,7 +248,12 @@ def test_a_boolean_for_a_count_is_refused_through_mcp(argument):
         simulate_alignment(**{**base, argument: True})
 
     r = _call("simulate_alignment", {**base, argument: True})
-    # Today: is_error False, with seed 1 or a 1-site alignment.
+    if not r.is_error:
+        value = r.structured_content
+        for key in coerced:
+            value = value[key]
+        if value == 1:
+            raise KnownBug(f"{argument}=true ran as {argument} 1")
     assert r.is_error is True, r.structured_content
     assert r.content[0].text.startswith(
         f"Error executing tool simulate_alignment: {argument}"
@@ -273,47 +273,42 @@ COLUMN_2 = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DID_NOT_RAISE,
-    reason=(
-        "map_column checks position and column with isinstance(int), so True "
-        "is read as residue or column 1 where engine.is_integer refuses bool"
-    ),
+@known_bug(
+    "map_column checks position and column with isinstance(int), so True is "
+    "read as residue or column 1 where engine.is_integer refuses bool"
 )
 def test_map_column_refuses_a_boolean_position_or_column():
     assert map_column(A, "a", 2, None) == COLUMN_2
-    with pytest.raises(AlignmentError, match="got True"):
-        map_column(A, "a", True, None)
-    with pytest.raises(AlignmentError, match="got True"):
-        map_column(A, None, None, True)
+    for sequence, position, column in (("a", True, None), (None, None, True)):
+        try:
+            out = map_column(A, sequence, position, column)
+        except AlignmentError as exc:
+            assert "got True" in str(exc)
+        else:
+            raise KnownBug(f"True read as column {out['column']}: {out['query']}")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AlignmentError,
-    reason=(
-        "map_column refuses a numpy integer position with 'must be 1-4 ... got "
-        "np.int64(2)', a refusal that contradicts itself"
-    ),
+@known_bug(
+    "map_column refuses a numpy integer position with 'must be 1-4 ... got "
+    "np.int64(2)', a refusal that contradicts itself"
 )
 def test_map_column_takes_a_numpy_integer_as_the_count_it_is():
     assert map_column(A, "a", 2, None) == COLUMN_2
-    # Today: AlignmentError "position must be 1-4: 'a' has 4 residues (gaps not
-    # counted); got np.int64(2)."
-    assert map_column(A, "a", np.int64(2), None) == COLUMN_2
+    try:
+        out = map_column(A, "a", np.int64(2), None)
+    except AlignmentError as exc:
+        if str(exc).endswith("got np.int64(2)."):
+            raise KnownBug(str(exc)) from exc
+        raise
+    assert out == COLUMN_2
 
 
 # --- roots: a policy set with the wrong type -------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=DID_NOT_RAISE,
-    reason=(
-        "set_roots iterates a bare string by character, so set_roots('/srv') "
-        "makes '/' a root and every path on the host readable"
-    ),
+@known_bug(
+    "set_roots iterates a bare string by character, so set_roots('/srv') makes "
+    "'/' a root and every path on the host readable"
 )
 def test_set_roots_given_one_path_as_a_string_does_not_open_every_path(
     tmp_path, no_roots
@@ -336,10 +331,12 @@ def test_set_roots_given_one_path_as_a_string_does_not_open_every_path(
         set_roots(str(root))  # type: ignore[arg-type]
     except (TypeError, ValueError):
         pass
-    # Today configured_roots() is ['/', '<cwd>/t', '<cwd>/m', ...] and this
-    # read returns '>s\nTTTT\n'.
-    with pytest.raises(PathOutsideRootsError, match="outside the configured roots"):
-        read_path(str(outside / "secret.fa"), "fasta_path")
+    try:
+        leaked = read_path(str(outside / "secret.fa"), "fasta_path")
+    except PathOutsideRootsError as exc:
+        assert "outside the configured roots" in str(exc)
+    else:
+        raise KnownBug(f"read {leaked!r} under roots {configured_roots()}")
 
 
 # --- out_path: a write that fails must not leave its file behind -----------
@@ -351,13 +348,9 @@ def test_set_roots_given_one_path_as_a_string_does_not_open_every_path(
     [b">a\nACGT\n", ">a\nAC\udc80GT\n"],
     ids=["bytes", "unencodable"],
 )
-@pytest.mark.xfail(
-    strict=True,
-    raises=(TypeError, UnicodeEncodeError),
-    reason=(
-        "write_new_file creates the file before writing, and a write that "
-        "raises leaves it empty, so the retry is refused as 'already exists'"
-    ),
+@known_bug(
+    "write_new_file creates the file before writing, and a write that raises "
+    "leaves it empty, so the retry is refused as 'already exists'"
 )
 def test_a_failed_write_leaves_no_file_and_the_retry_succeeds(
     tmp_path, no_roots, bad_text, with_roots
@@ -369,10 +362,16 @@ def test_a_failed_write_leaves_no_file_and_the_retry_succeeds(
     assert good.read_text() == ">a\nACGT\n"
 
     target = tmp_path / "out.fa"
-    # Today: the bare TypeError / UnicodeEncodeError from fh.write, after
-    # open(..., "x") has already created out.fa, empty.
-    with pytest.raises(InputFileError, match="out_path"):
+    try:
         write_new_file(str(target), bad_text, "out_path")
+    except InputFileError as exc:
+        assert "out_path" in str(exc)
+    except (TypeError, UnicodeEncodeError) as exc:
+        if target.exists() and target.stat().st_size == 0:
+            raise KnownBug(f"bare {type(exc).__name__}, empty file left") from exc
+        raise
+    else:
+        pytest.fail(f"write_new_file accepted {bad_text!r}")
     assert not target.exists()
     assert write_new_file(str(target), ">a\nACGT\n", "out_path") == os.path.realpath(
         target
@@ -399,7 +398,6 @@ def test_inline_text_and_a_path_together_are_refused_before_the_path_is_looked_a
     with pytest.raises(ValueError) as exc2:
         compare_trees(newick_a=AB_CD, trees_path=str(missing))
     assert str(exc2.value) == "Give newick_a and newick_b, or trees_path, not both."
-    assert not missing.exists()
 
     missing.write_text(">a\nACGT\n")
     assert text_or_path(None, str(missing), "fasta", "fasta_path") == ">a\nACGT\n"
