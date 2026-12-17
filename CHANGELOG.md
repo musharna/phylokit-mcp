@@ -8,6 +8,71 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **`map_positions` no longer takes 40 times its input in memory.** It built
+  a list with one entry per column for every row to answer a question about
+  one column: a 32 MiB alignment of two rows (the input cap) took 1.3 GB and
+  3.3 s. It now counts gaps in place, 51 MB and 0.17 s for the same call, with
+  the same answers. Called from Python, `map_column` also refuses `True` as a
+  position or column (it was taken as 1) and accepts numpy integers (they
+  were refused as out of range); refuses a `sequence` that is not a string
+  by name, where a list raised a bare `TypeError`; says "No rows" for an
+  empty alignment instead of "not all the same length"; and, asked for a
+  position in a row of nothing but gaps, says the row has no residues
+  instead of "position must be 1-0".
+
+- **`simulate_alignment` returns one sequence per tip, or refuses the
+  labels.** IQ-TREE reads a tip label its own way: it keeps letters, digits
+  and `_-./|` and reads other punctuation as `_`. So two labels such as `a+b`
+  and `a#b` (or `a+b` and `a_b`) came back as ONE sequence, and the
+  alignment held fewer taxa than the tree; a label with a `,` in it
+  (`'a,b'`) was read as two tips; and a label with a space, a non-ASCII
+  letter or any of `():;[]` raised IQ-TREE's own error, which an MCP client
+  received as `Error executing tool`. Each is now refused before the engine
+  runs, naming the labels. A label that is renamed without colliding with
+  another (`a+b` alone) is unchanged.
+
+- **`compare_trees(trees_path=...)` reads a `;` inside a quoted label or a
+  comment as part of the tree.** It split the file on every `;`, so a tree
+  with a label such as `'a;b'` or a comment such as `[x;y]` was refused as
+  "found 3" trees, although the same tree passed inline as `newick_a` was
+  accepted. Quotes and comments are now read as the Newick parser reads them,
+  and a file that ends inside an unclosed quote or comment is refused by
+  name.
+
+- **`align_sequences(out_path=...)` creates the file only once nothing else
+  can fail.** It wrote the file and then asked MAFFT for its version; when
+  that second call failed, the call failed with the file already written, and
+  retrying it was refused because `out_path` already existed.
+
+- **`PHYLOKIT_HEARTBEAT_S` set to `nan`, `inf` or a value above Python's
+  thread-wait limit is refused when the server starts.** The server started,
+  and then every tool call failed while its engine work went on running.
+  Values of 0 or less still turn the heartbeat off.
+
+- **Path arguments work when the server's working directory has been
+  deleted.** Every `fasta_path`, `trees_path` and `out_path`, absolute ones
+  included, raised a bare `FileNotFoundError` (`Error executing tool` to an
+  MCP client), because the working directory was looked up to word a
+  refusal. Absolute paths now work; a relative one is refused, saying there
+  is no working directory to resolve it against.
+
+- **A failed `out_path` write leaves no file behind.** A write that failed
+  part way (a full disk, a file size limit) left the partial file at
+  `out_path`, and the retry was refused as "already exists". The file is now
+  removed, if the name still holds the file this call made, and the refusal
+  says so. An `out_path` whose directory cannot be checked (a name too long)
+  is refused with the reason instead of a bare `OSError`.
+
+- **A `fasta_path` or `trees_path` file that starts with a UTF-8 byte order
+  mark is read.** Files saved by Notepad or as Excel's "CSV UTF-8" start with
+  one; it was read as the first character, and the FASTA was refused as not
+  starting with `>`. A leading mark is now dropped; anywhere else it is
+  still a character. A bad byte is still located by its offset in the file.
+
+- **With no `--root`, a FIFO swapped in for a file after its check is
+  refused, not read.** The file was checked by name and then opened by name;
+  the open is now non-blocking and the descriptor is checked again.
+
 - **A sequence name ending in a newline is refused by `validate`.** Its name
   pattern ended in `$`, which also matches before a final newline, so
   `validate({"a\n": ...})` passed. The tools were not exposed: their names

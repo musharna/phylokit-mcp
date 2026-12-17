@@ -26,7 +26,7 @@ from pathlib import Path
 
 import anyio
 import pytest
-from mcp.server.mcpserver.exceptions import ToolError, UnexpectedToolError
+from mcp.server.mcpserver.exceptions import ToolError
 
 from phylokit_mcp import engine, inputs, msa
 from phylokit_mcp.inputs import InputFileError
@@ -289,15 +289,6 @@ def cwd_removed(monkeypatch, tmp_path):
     return data, remove
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "inputs._as_path calls os.getcwd() for every path, absolute or not, "
-        "so once the server's working directory is removed every fasta_path, "
-        "trees_path and out_path call raises a bare FileNotFoundError"
-    ),
-    raises=FileNotFoundError,
-)
 @pytest.mark.parametrize(
     "operation", ["read_absolute", "write_absolute", "read_relative"]
 )
@@ -332,15 +323,6 @@ def test_path_arguments_still_work_after_the_working_directory_is_removed(
         assert str(exc.value).startswith("fasta_path: ")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "with the server's working directory removed, compare_trees given an "
-        "absolute trees_path to an existing file is masked as a crash, from "
-        "os.getcwd() in inputs._as_path"
-    ),
-    raises=UnexpectedToolError,
-)
 def test_compare_trees_reads_an_absolute_trees_path_after_the_cwd_is_removed(
     cwd_removed,
 ):

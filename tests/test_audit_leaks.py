@@ -300,14 +300,6 @@ def _stand_in(directory: Path, body: str) -> str:
     return f"{directory}{os.pathsep}{os.environ['PATH']}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "align_sequences writes out_path before asking MAFFT its version, so a "
-        "failing `mafft --version` errors the call and leaves the file behind"
-    ),
-)
 def test_a_failed_align_sequences_leaves_no_out_path_file(tmp_path, monkeypatch):
     """The real MAFFT aligns; only `mafft --version` fails, after the write.
 

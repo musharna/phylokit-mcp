@@ -22,7 +22,6 @@ import math
 
 import pytest
 from cogent3 import make_tree
-from piqtree.exceptions import IqTreeError
 
 from phylokit_mcp.alignment import parse_fasta
 from phylokit_mcp.bootstrap import STRONG_SUPPORT, WEAK_SUPPORT
@@ -234,23 +233,11 @@ def test_write_new_file_then_read_path_returns_the_text_byte_for_byte(tmp_path):
             "((a,'b;c'),(d,e),f);",
             "((a,'b;c'),(d,f),e);",
             id="quoted-label",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=ValueError,
-                reason="trees_path splits the file on every ';', including one "
-                "inside a quoted Newick label, and refuses two valid trees",
-            ),
         ),
         pytest.param(
             "((a,[note; x]b),(d,e),f);",
             "((a,b),(d,f),e);",
             id="comment",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=ValueError,
-                reason="trees_path splits the file on every ';', including one "
-                "inside a Newick [comment], and refuses two valid trees",
-            ),
         ),
     ],
 )
@@ -267,12 +254,6 @@ def test_trees_in_a_file_compare_as_the_same_trees_given_inline(
     assert compare_trees(trees_path=str(path)) == inline
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="read_path decodes as strict 'utf-8', so a file saved with a UTF-8 "
-    "byte-order mark is refused as not FASTA / not valid Newick",
-)
 def test_a_file_with_a_utf8_byte_order_mark_reads_as_the_same_file_without(tmp_path):
     """Editors on Windows save UTF-8 with a byte-order mark. The decoded text
     then starts with U+FEFF, so the first line is not '>' and the first tree
@@ -344,11 +325,6 @@ _SILENT = (
     "piqtree hands it to IQ-TREE unquoted, so the alignment is simulated on "
     "different tips than true_newick reports"
 )
-_CRASH = (
-    "simulate_alignment accepts a tip label outside the FASTA-safe set, "
-    "piqtree hands it to IQ-TREE unquoted, and IQ-TREE's parse error escapes "
-    "as an IqTreeError (a masked crash, not a refusal)"
-)
 
 
 @pytest.mark.parametrize(
@@ -357,13 +333,13 @@ _CRASH = (
         pytest.param("a_b", id="underscore-control"),
         pytest.param("a-b", id="hyphen-control"),
         pytest.param("'a_b'", id="quoted-underscore-control"),
-        _label_case("'a,b'", AssertionError, _SILENT),
+        pytest.param("'a,b'", id="'a,b'"),
         _label_case("'a''b'", AssertionError, _SILENT),
-        _label_case("'a[b]'", AssertionError, _SILENT),
-        _label_case("'a b'", IqTreeError, _CRASH),
-        _label_case("'a:b'", IqTreeError, _CRASH),
-        _label_case("'a;b'", IqTreeError, _CRASH),
-        _label_case("é", IqTreeError, _CRASH),
+        pytest.param("'a[b]'", id="'a[b]'"),
+        pytest.param("'a b'", id="'a b'"),
+        pytest.param("'a:b'", id="'a:b'"),
+        pytest.param("'a;b'", id="'a;b'"),
+        pytest.param("é", id="é"),
     ],
 )
 def test_simulated_rows_are_named_as_the_tips_of_true_newick(label):

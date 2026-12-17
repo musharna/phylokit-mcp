@@ -232,7 +232,8 @@ def test_map_column_on_one_column_and_on_a_row_with_no_residue():
     with pytest.raises(AlignmentError) as exc:
         map_column({"a": "----", "b": "ACGT"}, "a", 1, None)
     assert str(exc.value) == (
-        "position must be 1-0: 'a' has 0 residues (gaps not counted); got 1."
+        "'a' has no residues (every column is a gap), so it has no position 1. "
+        "Give a column instead."
     )
 
 
@@ -433,27 +434,9 @@ def test_dna_u_and_t_are_one_state_in_the_signal_count():
     [
         pytest.param(
             "'a,b'",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=BUG,
-                reason=(
-                    "server.py:600: simulate_alignment does not refuse a tip "
-                    "label infer_tree would; quoted 'a,b' is simulated as two "
-                    "tips while true_newick keeps one (fixed by open PR #161)"
-                ),
-            ),
         ),
         pytest.param(
             "'a b'",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=IqTreeError,
-                reason=(
-                    "server.py:600: a quoted label with a space reaches IQ-TREE "
-                    "unquoted and raises IqTreeError, a masked crash (fixed by "
-                    "open PR #161)"
-                ),
-            ),
         ),
     ],
 )
@@ -473,15 +456,6 @@ def test_simulated_rows_name_exactly_the_tips_of_the_true_tree(label):
         pytest.fail(f"rows {rows} for the tips {tips} of true_newick")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=BUG,
-    reason=(
-        "server.py:488 splits a trees_path file at every ';', inside a quoted "
-        "label too: two trees with tip 'a;b' are refused as 'found 4' "
-        "(fixed by open PR #161)"
-    ),
-)
 def test_trees_path_reads_a_quoted_semicolon_as_the_inline_form_does(tmp_path):
     a, b = "(('a;b',c),(d,e));", "(('a;b',d),(c,e));"
     inline = compare_trees(a, b)

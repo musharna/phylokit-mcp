@@ -394,13 +394,6 @@ exec "{real}" "$@"
 """
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "server.py:729/738: align_sequences writes out_path, then crashes "
-        "reading `mafft --version`; the file stays and a retry is refused"
-    ),
-)
 def test_align_sequences_that_fails_after_writing_can_be_retried(monkeypatch, tmp_path):
     """A failed call must not leave the state that refuses its own retry.
 

@@ -153,13 +153,6 @@ def test_an_interrupted_alignment_leaves_no_temporary_files(scratch):
     assert sorted(os.listdir(scratch)) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "align_sequences writes out_path before asking `mafft --version`, so a "
-        "version timeout fails the call and leaves the file, and a retry is refused"
-    ),
-)
 def test_a_version_timeout_does_not_leave_out_path_written(tmp_path, monkeypatch):
     """The alignment itself is real MAFFT's. The stand-in only hangs on
     `--version`, the one invocation a broken install can hang on alone. It

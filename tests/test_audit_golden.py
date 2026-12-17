@@ -996,13 +996,6 @@ def test_map_positions_window_is_clipped_to_eleven_columns():
         map_positions(aligned=True, fasta=fasta, column=16)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "map_positions on a row with no residues refuses with "
-        "'position must be 1-0', a range that holds no position"
-    ),
-)
 def test_map_positions_refusal_on_a_row_with_no_residues_names_no_empty_range():
     fasta = ">a\nAC-GT\n>g\n-----\n>b\nACAGT\n"
     # Positive control: a row with residues is answered.
@@ -1015,7 +1008,8 @@ def test_map_positions_refusal_on_a_row_with_no_residues_names_no_empty_range():
     }
     with pytest.raises(AlignmentError) as refused:
         map_positions(aligned=True, fasta=fasta, sequence="g", position=1)
-    # Today: "position must be 1-0: 'g' has 0 residues (gaps not counted); got 1."
+    # Until #164: "position must be 1-0: 'g' has 0 residues (gaps not
+    # counted); got 1.", a range that holds no position (a strict xfail).
     assert "1-0" not in str(refused.value), str(refused.value)
 
 
