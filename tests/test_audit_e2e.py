@@ -579,11 +579,6 @@ def test_u_and_t_are_one_state_for_the_no_signal_refusal():
     assert "carries no phylogenetic signal" in out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="a UTF-8 file with a byte-order mark is refused as 'not FASTA' / 'not valid Newick' because read_path decodes it as plain utf-8",
-)
 def test_a_file_saved_with_a_byte_order_mark_reads_like_one_without(tmp_path):
     """Windows editors write a UTF-8 BOM. `read_path` decodes with "utf-8",
     which keeps U+FEFF as the first character, so the first line of a FASTA

@@ -267,12 +267,6 @@ def test_trees_in_a_file_compare_as_the_same_trees_given_inline(
     assert compare_trees(trees_path=str(path)) == inline
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="read_path decodes as strict 'utf-8', so a file saved with a UTF-8 "
-    "byte-order mark is refused as not FASTA / not valid Newick",
-)
 def test_a_file_with_a_utf8_byte_order_mark_reads_as_the_same_file_without(tmp_path):
     """Editors on Windows save UTF-8 with a byte-order mark. The decoded text
     then starts with U+FEFF, so the first line is not '>' and the first tree
