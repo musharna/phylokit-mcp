@@ -8,6 +8,30 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **Path arguments work when the server's working directory has been
+  deleted.** Every `fasta_path`, `trees_path` and `out_path`, absolute ones
+  included, raised a bare `FileNotFoundError` (`Error executing tool` to an
+  MCP client), because the working directory was looked up to word a
+  refusal. Absolute paths now work; a relative one is refused, saying there
+  is no working directory to resolve it against.
+
+- **A failed `out_path` write leaves no file behind.** A write that failed
+  part way (a full disk, a file size limit) left the partial file at
+  `out_path`, and the retry was refused as "already exists". The file is now
+  removed, if the name still holds the file this call made, and the refusal
+  says so. An `out_path` whose directory cannot be checked (a name too long)
+  is refused with the reason instead of a bare `OSError`.
+
+- **A `fasta_path` or `trees_path` file that starts with a UTF-8 byte order
+  mark is read.** Files saved by Notepad or as Excel's "CSV UTF-8" start with
+  one; it was read as the first character, and the FASTA was refused as not
+  starting with `>`. A leading mark is now dropped; anywhere else it is
+  still a character. A bad byte is still located by its offset in the file.
+
+- **With no `--root`, a FIFO swapped in for a file after its check is
+  refused, not read.** The file was checked by name and then opened by name;
+  the open is now non-blocking and the descriptor is checked again.
+
 - **A sequence name ending in a newline is refused by `validate`.** Its name
   pattern ended in `$`, which also matches before a final newline, so
   `validate({"a\n": ...})` passed. The tools were not exposed: their names

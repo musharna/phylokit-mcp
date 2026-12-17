@@ -5,8 +5,8 @@ on disk, the real MAFFT binary (through a recording stand-in that execs it),
 and the MCP server's own `call_tool` for what a caller is shown. Every refusal
 is asserted beside the legitimate path through the same code.
 
-Two tests are strict xfails: each reproduces a defect in the shipped code and
-will turn into an XPASS (a failure, under strict) once that defect is fixed.
+The strict xfails each reproduce a defect in the shipped code and will turn
+into an XPASS (a failure, under strict) once that defect is fixed.
 
 - A root-confined server's refusal for a path outside the roots names where
   that path's symlinks lead (`os.path.realpath`), so a confined caller can read
@@ -18,7 +18,8 @@ will turn into an XPASS (a failure, under strict) once that defect is fixed.
   `os.stat`, then opens the NAME again with a blocking `open`. A file swapped
   for a FIFO between the two is opened, blocks until a writer appears, and its
   bytes are returned as the file's text. The confined path opens first and
-  judges the descriptor, so it is not exposed.
+  judges the descriptor, so it is not exposed. Fixed in #158: the open is
+  non-blocking and its descriptor is checked; that test is no longer an xfail.
 """
 
 from __future__ import annotations
@@ -168,14 +169,6 @@ def test_an_out_path_symlinked_outside_is_refused_without_its_target(dirs):
     assert str(linked.value).replace("out.fa", "none.fa") == str(gone.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "unconfined read_path stats the name, then opens it again with a "
-        "blocking open: a file swapped for a FIFO in between is read, not "
-        "refused (inputs.py:266-277)"
-    ),
-)
 def test_a_file_swapped_for_a_fifo_after_the_stat_is_refused_not_read(
     tmp_path, monkeypatch
 ):
