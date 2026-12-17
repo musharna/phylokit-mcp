@@ -10,6 +10,7 @@ necessary but NOT sufficient -- see the measurement below.
 
 from __future__ import annotations
 
+import importlib
 import numbers
 import os
 from typing import Any
@@ -59,6 +60,120 @@ def iqtree_version() -> str:
 
 def threads_pinned() -> bool:
     return os.environ.get("OMP_NUM_THREADS") == "1"
+
+
+# piqtree's message when the tree it returns is not in IQ-TREE's CandidateSet.
+# Matched whole: any other parse error is a different failure.
+LNL_NOT_FOUND = "IQ-TREE output is malformed, likelihood not found."
+
+
+def build_tree(
+    pt: Any,
+    aln: Any,
+    model: str,
+    *,
+    rand_seed: int,
+    other_options: str,
+    bootstrap_replicates: int | None = None,
+) -> Any:
+    """piqtree's `build_tree`, with its log-likelihood lookup made to hold.
+
+    piqtree (0.8.3, still in 0.8.4) reads the lnL of the tree it returns by
+    finding that tree in IQ-TREE's CandidateSet, comparing every branch length
+    with `==`. IQ-TREE reads the wall clock during its search (see below), and
+    now and then the final tree's lengths differ from its own candidate's in
+    the last digits. piqtree then raises ParseIqTreeError "likelihood not
+    found" for a search that succeeded: about 1 call in 20 on a 6-taxon
+    protein replicate, and one replicate failing fails the whole infer_tree.
+
+    `pt` is the caller's piqtree (`piqtree()` as the caller's module sees it),
+    and its own `build_tree` stays the normal path. On that exact error the search
+    is run again through piqtree's internals, and the lnL is taken from the
+    candidate with the final tree's unrooted topology (`match_final_topology`).
+    Any other error, and a final tree with no such candidate, is raised as
+    before.
+    """
+    kwargs: dict[str, Any] = {"rand_seed": rand_seed, "other_options": other_options}
+    if bootstrap_replicates is not None:
+        kwargs["bootstrap_replicates"] = bootstrap_replicates
+    try:
+        return pt.build_tree(aln, model, **kwargs)
+    except importlib.import_module("piqtree.exceptions").ParseIqTreeError as exc:
+        if str(exc) != LNL_NOT_FOUND:
+            raise
+    return _search_again(aln, model, rand_seed, other_options, bootstrap_replicates)
+
+
+def _search_again(
+    aln: Any,
+    model: str,
+    rand_seed: int,
+    other_options: str,
+    bootstrap_replicates: int | None,
+) -> Any:
+    """piqtree's `build_tree` body (0.8.3 and 0.8.4), with the CandidateSet
+    matched first.
+
+    The internals are piqtree's private module, under `piqtree>=0.8,<0.9`;
+    tests/test_lnl_lookup.py drives them on the real engine, so a release that
+    moves them fails there.
+    """
+    iq = importlib.import_module("piqtree.iqtree._tree")
+    # 0.8.4 parses with its own `load_yaml`; 0.8.3 with `yaml.safe_load`, which
+    # 0.8.4 documents as equivalent. pyyaml is a dependency of both.
+    load_yaml = (
+        getattr(iq, "load_yaml", None) or importlib.import_module("yaml").safe_load
+    )
+    model_spec = iq.make_model(model)
+    names = aln.names
+    seqs = [str(seq) for seq in aln.iter_seqs(names)]
+    tree_yaml = load_yaml(
+        iq.iq_build_tree(
+            names,
+            seqs,
+            str(model_spec),
+            iq.process_rand_seed_nonzero(rand_seed),
+            bootstrap_replicates or 0,
+            1,  # piqtree's default thread count, as the normal path uses
+            other_options,
+        )
+    )
+    return iq._process_tree_yaml(match_final_topology(tree_yaml), names, model_spec)
+
+
+def match_final_topology(tree_yaml: dict) -> dict:
+    """`tree_yaml` with its CandidateSet reduced to the final tree's own entry.
+
+    IQ-TREE keeps one candidate per topology (two would be refused below), so
+    the candidate whose unrooted topology is the final tree's is that tree
+    before its last lengths moved.
+    Its lnL is paired with the final tree's own Newick, which piqtree's exact
+    comparison then finds. None, or more than one, is refused: the lnL of some
+    other tree is never reported for this one.
+    """
+    from cogent3 import make_tree
+
+    from .splits import canonical_splits
+
+    final = tree_yaml["PhyloTree"]["newick"]
+    final_tree = make_tree(final)
+    tips = sorted(final_tree.get_tip_names())
+    want = canonical_splits(final_tree, tips)
+    hits = []
+    for entry in tree_yaml["CandidateSet"].values():
+        lnl, newick = str(entry).split(" ")
+        candidate = make_tree(newick)
+        if sorted(candidate.get_tip_names()) == tips and (
+            canonical_splits(candidate, tips) == want
+        ):
+            hits.append(lnl)
+    if len(hits) != 1:
+        raise importlib.import_module("piqtree.exceptions").ParseIqTreeError(
+            f"{LNL_NOT_FOUND} {len(hits)} of IQ-TREE's "
+            f"{len(tree_yaml['CandidateSet'])} candidate trees have the final "
+            "tree's topology; exactly one must."
+        )
+    return {**tree_yaml, "CandidateSet": {0: f"{hits[0]} {final}"}}
 
 
 # Measured on piqtree 0.8.3, not assumed. The same request with the same

@@ -16,7 +16,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from .engine import piqtree
+from .engine import build_tree, piqtree
 
 # Conventional readings of an information-criterion gap. Burnham & Anderson
 # (2002) treat models within ~2 of the best as essentially indistinguishable.
@@ -489,7 +489,8 @@ def build_ml_tree(
 ):
     from .alignment import to_cogent3
 
-    return piqtree().build_tree(
+    return build_tree(
+        piqtree(),
         to_cogent3(seqs, moltype),
         model,
         rand_seed=seed,
