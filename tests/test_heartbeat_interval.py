@@ -45,12 +45,37 @@ def test_an_interval_join_can_wait_or_an_off_switch_is_read_as_given(raw, value)
 def test_the_largest_wait_join_accepts_is_accepted():
     raw = repr(threading.TIMEOUT_MAX)
     assert server._heartbeat_interval(raw) == threading.TIMEOUT_MAX
-    # And it is one `join` takes: the refusal's line is join's own.
-    t = threading.Thread(target=lambda: None)
+    # The largest wait is one `join` takes, on a thread still running, as the
+    # heartbeat's worker is: this returns once the thread ends.
+    finished = threading.Event()
+    t = threading.Thread(target=finished.wait)
     t.start()
+    threading.Timer(0.05, finished.set).start()
     t.join(threading.TIMEOUT_MAX)
-    with pytest.raises(OverflowError):
-        t.join(threading.TIMEOUT_MAX * 2)
+    assert not t.is_alive()
+
+
+@pytest.mark.parametrize(
+    ("timeout", "error"),
+    [(threading.TIMEOUT_MAX * 2, OverflowError), (float("nan"), ValueError)],
+    ids=["past TIMEOUT_MAX", "nan"],
+)
+def test_join_itself_refuses_what_the_interval_check_refuses(timeout, error):
+    """The refusal's line is `join`'s own, asked of a RUNNING thread.
+
+    A finished thread is no evidence: Python 3.12's `join` returns at once for
+    one, whatever the timeout. And on 3.12 a `join` that raises marks the
+    running thread stopped (its bpo-45274 cleanup releases the thread's lock),
+    so every later `join` of it returns at once too: one thread per value.
+    """
+    finished = threading.Event()
+    t = threading.Thread(target=finished.wait)
+    t.start()
+    try:
+        with pytest.raises(error):
+            t.join(timeout)
+    finally:
+        finished.set()
 
 
 @pytest.mark.parametrize("raw", ["nan", "inf", "0.25"])
