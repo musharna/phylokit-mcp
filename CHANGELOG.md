@@ -8,6 +8,13 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **A sequence name ending in a newline is refused by `validate`.** Its name
+  pattern ended in `$`, which also matches before a final newline, so
+  `validate({"a\n": ...})` passed. The tools were not exposed: their names
+  come from `parse_fasta`, which splits lines, and `align_sequences` already
+  used `fullmatch`. The agent QA benchmark's `--server-spec` check had the same
+  gap and now refuses a spec ending in a newline.
+
 - **`select_substitution_model` ranks by AICc as IQ-TREE does where AICc is
   undefined.** A model with n-1 or more free parameters (branch lengths count,
   so this is any short alignment of many taxa) was ranked under
