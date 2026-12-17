@@ -116,19 +116,12 @@ def test_the_same_alignment_twice_is_identical_and_a_second_write_is_refused(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "align_sequences writes out_path before calling mafft_version(), so a "
-        "version probe that fails leaves the file behind and the retry is "
-        "refused as 'already exists'"
-    ),
-)
 def test_a_call_that_fails_after_writing_out_path_leaves_nothing_to_block_a_retry(
     monkeypatch, tmp_path
 ):
-    """server.py:729 writes the file; server.py:738 then runs `mafft --version`.
+    """Regression test. Found by this audit as a strict xfail: align_sequences
+    wrote out_path and then ran `mafft --version`, so a failing version probe
+    left the file behind. Fixed by #161, which probes before the write.
 
     A MAFFT whose `--version` prints nothing is the "installed but broken"
     state `capabilities` already reports. Here it aligns correctly (the real
