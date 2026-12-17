@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import os
-import random
 import re
 import shutil
 import signal
@@ -26,6 +25,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 import anyio
@@ -260,85 +260,95 @@ def test_a_write_that_fails_part_way_leaves_no_truncated_file(tmp_path, mode):
 # --------------------------------------------------------------------------
 
 
-def _processes_working_in(directory: Path) -> dict[int, str]:
-    """Live processes whose working directory is under `directory`."""
-    found = {}
-    prefix = os.path.realpath(directory) + os.sep
-    for entry in os.listdir("/proc"):
-        if not entry.isdigit():
-            continue
-        try:
-            cwd = os.readlink(f"/proc/{entry}/cwd")
-            cmd = Path(f"/proc/{entry}/cmdline").read_bytes()
-        except OSError:  # exited, or a zombie: neither is still working
-            continue
-        if (cwd + os.sep).startswith(prefix):
-            found[int(entry)] = cmd.split(b"\0", 1)[0].decode(errors="replace")
-    return found
+def _alive(pid: int) -> bool:
+    """Whether `pid` is still running: absent or a zombie counts as dead."""
+    try:
+        stat_line = Path(f"/proc/{pid}/stat").read_text()
+    except OSError:
+        return False
+    return stat_line.rsplit(")", 1)[1].split()[0] != "Z"
 
 
-def _slow_input() -> dict[str, str]:
-    """150 x 3000: about 10 s of MAFFT on one core, far past a 1.5 s cap."""
-    rng = random.Random(1)
-    base = [rng.choice("ACGT") for _ in range(3000)]
-    seqs = {}
-    for i in range(150):
-        s = list(base)
-        for _ in range(300):
-            s[rng.randrange(len(s))] = rng.choice("ACGT")
-        seqs[f"s{i}"] = "".join(s)
-    return seqs
+def _survivors(pids: list[int], deadline_s: float) -> list[int]:
+    """Poll until every pid is dead or the deadline passes; return the rest.
+
+    The deadline bounds only a FAILING run: a fixed process group is already
+    dead on the first look, and the loop returns at once.
+    """
+    end = time.monotonic() + deadline_s
+    while True:
+        alive = [p for p in pids if _alive(p)]
+        if not alive or time.monotonic() > end:
+            return alive
+        time.sleep(0.05)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "msa.align's timeout kills only the mafft shell script; its aligner "
-        "child keeps running as an orphan and MAFFT's temp dir is leaked"
-    ),
-)
-def test_an_alignment_past_the_cap_stops_all_of_its_work(monkeypatch, tmp_path):
-    """msa.py:184-198. `mafft` is a bash script that runs `disttbfast` (or
-    another aligner binary) as its child. `subprocess.run(timeout=...)` sends
-    SIGKILL to the script alone, so the child is reparented and runs to the
-    end, and the script's own `trap` never removes its `mafft.*` temp dir. The
-    caller is told the alignment "did not finish", retries, and the retry
-    competes with the orphan for the CPU; each timeout adds one more.
+def test_retries_past_the_cap_never_pile_up_aligner_stages(monkeypatch, tmp_path):
+    """A caller told "did not finish" retries. Three timeouts in a row must
+    each end their whole MAFFT process tree and leave nothing behind, so the
+    retries never compete with the stages of the attempts before them.
 
-    MAFFT makes its temp dir under $TMPDIR, so the test points TMPDIR at its
-    own directory and looks for processes working there and dirs left there.
+    The stand-in is built like the real `mafft` (a script that makes its
+    scratch with `mktemp -d` under $TMPDIR and runs the aligner stage as a
+    child whose output goes to its scratch, not to MAFFT's pipes), but its
+    stage never finishes on its own. So every attempt is past the cap however
+    fast the host is: the trigger does not depend on a timing estimate. A
+    host too slow to start the stage within the cap fails loudly on the
+    missing pid file, never quietly. The positive control is the real binary,
+    under the same cap and temp root.
     """
     _real_mafft()
-    work = tmp_path / "mafft-tmp"
-    work.mkdir()
-    monkeypatch.setenv("TMPDIR", str(work))
-    monkeypatch.setattr(msa, "TIMEOUT_SECONDS", 1.5)
+    temp_root = tmp_path / "tmp"
+    temp_root.mkdir()
+    monkeypatch.setattr(tempfile, "tempdir", str(temp_root))
+    monkeypatch.setattr(msa, "TIMEOUT_SECONDS", 1)
+    log = tmp_path / "log"
+    log.mkdir()
+    mktemp = shutil.which("mktemp")
+    assert mktemp is not None
+    # Attempt n (counted from the pid files already in `log`) records its
+    # stage's pid in `log/stage-n`; the stage then sleeps, as a process of
+    # its own, until something kills it. Single quotes: `$$` and `$0` are the
+    # stage's own, not the outer script's.
+    stage = f"echo $$ > {log}/stage-$0; exec /bin/sleep 600"
+    stand_in = _shim(
+        tmp_path / "slow",
+        f"scratch=$({mktemp} -d -t mafft.XXXXXXXXXX)\n"
+        f"n=$(ls {log} | wc -l)\n"
+        f'/bin/sh -c \'{stage}\' "$n" > "$scratch/stage.log" 2>&1\n',
+    )
+    seqs = parse_fasta(UNALIGNED)
 
-    # Positive control: under the same cap, a small input aligns and MAFFT
-    # cleans up after itself -- nothing running, nothing left.
-    small = parse_fasta(UNALIGNED)
-    assert msa.align(small)["b"] == "ACGTACGTTTGG--"
-    assert _processes_working_in(work) == {}
-    assert sorted(os.listdir(work)) == []
-
-    orphans: dict[int, str] = {}
+    stages: list[int] = []
     try:
-        with pytest.raises(AlignmentError) as refused:
-            msa.align(_slow_input())
-        assert str(refused.value) == (
-            "MAFFT did not finish within 1.5 s on 150 sequences. This server is "
-            "synchronous; align an input this large outside it."
-        )
-        orphans = _processes_working_in(work)
-        assert orphans == {}, f"still running after the refusal: {orphans}"
-        assert sorted(os.listdir(work)) == [], "MAFFT's temp dir was left behind"
+        with monkeypatch.context() as m:
+            m.setenv("PATH", str(stand_in.parent) + os.pathsep + os.environ["PATH"])
+            for attempt in range(3):
+                with pytest.raises(AlignmentError) as refused:
+                    msa.align(seqs)
+                assert str(refused.value) == (
+                    "MAFFT did not finish within 1 s on 4 sequences. This server "
+                    "is synchronous; align an input this large outside it."
+                )
+                pid_file = log / f"stage-{attempt}"
+                if not pid_file.exists():
+                    raise RuntimeError(f"attempt {attempt} never started its stage")
+                stages.append(int(pid_file.read_text()))
+                assert _survivors(stages, 10) == [], (
+                    f"after attempt {attempt}, aligner stages still running: "
+                    f"{[p for p in stages if _alive(p)]}"
+                )
+                assert os.listdir(temp_root) == [], "the attempt left files behind"
+        assert sorted(os.listdir(log)) == ["stage-0", "stage-1", "stage-2"]
     finally:
-        for pid in orphans:
-            try:
+        for pid in stages:
+            if _alive(pid):
                 os.kill(pid, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+
+    # Positive control: the real binary, under the same 1 s cap and temp root,
+    # finishes on the same input and leaves nothing behind.
+    assert msa.align(seqs)["b"] == "ACGTACGTTTGG--"
+    assert os.listdir(temp_root) == []
 
 
 def test_repeated_aligner_crashes_leak_no_temp_dir_or_descriptor(monkeypatch, tmp_path):
