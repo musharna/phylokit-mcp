@@ -33,6 +33,7 @@ message), never a silent fallback:
 from __future__ import annotations
 
 import codecs
+import errno
 import os
 import stat
 from collections.abc import Callable
@@ -291,15 +292,28 @@ def _encoded(text: str, param: str) -> bytes:
         ) from None
 
 
+# The errnos of a `stat` that mean the directory is not there. Any other (a
+# name too long, permission denied) is refused with its own reason.
+_NOT_THERE = (errno.ENOENT, errno.ENOTDIR, errno.ELOOP)
+
+
 def _require_parent_dir(p: Path, shown: str, param: str) -> None:
-    """Refuse unless `p`'s directory exists. `Path.is_dir` answers False for
-    the errnos that mean "not there" and raises the rest (a name too long,
-    permission denied), which are refused here with their reason."""
+    """Refuse unless `p`'s directory exists, judged by `os.stat` and its errno.
+
+    Not `Path.is_dir`: what it swallows depends on the Python version. 3.12
+    and 3.13 answer False for the errnos above and raise the rest, which
+    escaped bare; 3.14 answers False for every OSError, so a name too long
+    was refused as "no such directory".
+    """
     try:
-        there = p.parent.is_dir()
+        st = os.stat(p.parent)
     except OSError as exc:
+        if exc.errno in _NOT_THERE:
+            raise InputFileError(
+                f"{param}: no such directory: {p.parent} for {shown}."
+            ) from None
         raise InputFileError(f"{param}: cannot write {shown}: {exc}.") from None
-    if not there:
+    if not stat.S_ISDIR(st.st_mode):
         raise InputFileError(f"{param}: no such directory: {p.parent} for {shown}.")
 
 
