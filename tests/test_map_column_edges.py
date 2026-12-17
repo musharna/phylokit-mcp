@@ -23,6 +23,7 @@ Each refusal sits beside the valid call it must not break.
 
 from __future__ import annotations
 
+import json
 import tracemalloc
 
 import numpy as np
@@ -99,6 +100,14 @@ def test_a_numpy_integer_is_an_integer():
     assert by_col["column"] == 3
     assert type(by_col["column"]) is int
     assert by_col["rows"] == by_pos["rows"]
+    # The query is echoed as native ints too: a numpy scalar left in the
+    # result makes it unserialisable by `json.dumps` (review of #164). The
+    # whole result is the one a plain int gets, as JSON.
+    assert by_pos["query"] == {"sequence": "b", "position": 2, "column": None}
+    assert type(by_pos["query"]["position"]) is int
+    assert type(by_col["query"]["column"]) is int
+    assert json.dumps(by_pos) == json.dumps(map_column(ALN, "b", 2, None))
+    assert json.dumps(by_col) == json.dumps(map_column(ALN, None, None, 3))
     # Out of range is still refused.
     with pytest.raises(AlignmentError):
         map_column(ALN, None, None, np.int64(5))

@@ -129,16 +129,22 @@ def map_column(
                 f"position must be 1-{n_res}: {sequence!r} has {n_res} residues "
                 f"(gaps not counted); got {position!r}."
             )
-        col = _column_of(row, int(position))
+        # Native from here on: a numpy integer echoed in `query` would make
+        # the result unserialisable.
+        position = int(position)
+        col = _column_of(row, position)
     else:
-        # Not None: exactly one of position and column was given, checked above.
+        # Narrows None away only (exactly one of position and column was
+        # given, checked above); the value may still be a numpy integer
+        # until the int() below.
         column = cast(int, column)
         if not is_integer(column) or not 1 <= column <= n_columns:
             raise AlignmentError(
                 f"column must be 1-{n_columns} (the alignment has {n_columns} "
                 f"columns); got {column!r}."
             )
-        col = int(column) - 1
+        column = int(column)
+        col = column - 1
     rows = {nm: _at_column(row, col) for nm, row in aligned.items()}
     lo, hi = max(0, col - 5), min(n_columns, col + 6)
     return {
