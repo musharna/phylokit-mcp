@@ -283,10 +283,12 @@ def test_aicc_is_its_definition_and_is_reported_down_to_one_spare_site():
     assert rank_models({"m": FakeStat(-100.0, 5)}, 6)[0].aicc is None
 
 
-def test_aicc_ranks_by_aicc_and_falls_back_to_aic_only_where_undefined():
+def test_aicc_ranks_by_aicc_and_by_iqtrees_floored_aicc_where_undefined():
     """At n=20, b wins on AIC (203 < 204) and loses on AICc (205.67 > 204.71):
     the small-sample correction is what AICc is for. Where AICc is undefined
-    (k = n-1) the model is ranked by its AIC instead."""
+    (k = n-1) the model is ranked as IQ-TREE ranks it, by
+    AIC + 2k(k+1)/max(n-k-1, 1); its AIC alone (the old fallback) ranked the
+    most over-parameterised model first (`tests/test_aicc_undefined.py`)."""
     stats = {"a": FakeStat(-100.0, 2), "b": FakeStat(-97.5, 4)}
     assert [(m.name, m.delta) for m in rank_models(stats, 20, "AIC")] == [
         ("b", 0.0),
@@ -300,10 +302,10 @@ def test_aicc_ranks_by_aicc_and_falls_back_to_aic_only_where_undefined():
         {"undefined": FakeStat(-100.0, 9), "defined": FakeStat(-108.0, 2)}, 10, "AICc"
     )
     assert [(m.name, m.aicc) for m in fallback] == [
-        ("undefined", None),
         ("defined", 220.0 + 12 / 7),
+        ("undefined", None),
     ]
-    assert fallback[1].delta == (220.0 + 12 / 7) - 218.0
+    assert fallback[1].delta == (218.0 + 2 * 9 * 10) - (220.0 + 12 / 7)
 
 
 def test_an_entry_missing_either_statistic_is_refused_wherever_it_sits():
