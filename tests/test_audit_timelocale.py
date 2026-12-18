@@ -71,14 +71,6 @@ def _parsed_or_refusal(call):
 # --- Windows text files read through a path --------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "inputs.py:185 decodes 'utf-8', keeping a Windows UTF-8 BOM as U+FEFF; "
-        "parse_fasta then refuses the file as 'does not start with a > header'"
-    ),
-)
 def test_a_fasta_file_saved_with_a_utf8_bom_reads_as_the_same_alignment(tmp_path):
     # Positive control: the same file without the mark, with Windows line ends.
     crlf = FASTA.replace("\n", "\r\n").encode()
@@ -92,14 +84,6 @@ def test_a_fasta_file_saved_with_a_utf8_bom_reads_as_the_same_alignment(tmp_path
     assert got == ROWS
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "inputs.py:185 keeps a UTF-8 BOM; server.py:488 passes it into tree A, "
-        "refused as 'not valid Newick: Unexpected \"(\" at char 2'"
-    ),
-)
 def test_a_trees_file_saved_with_a_utf8_bom_compares_as_the_same_trees(tmp_path):
     plain = tmp_path / "plain.nwk"
     plain.write_bytes(f"{TREE_A}\r\n{TREE_B}\r\n".encode())
