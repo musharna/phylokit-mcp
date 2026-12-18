@@ -25,7 +25,7 @@ from typing import Any
 import anyio
 import numpy as np
 import pytest
-from mcp.client import Client
+from mcp.client.client import Client
 
 from phylokit_mcp import server
 from phylokit_mcp.alignment import AlignmentError
