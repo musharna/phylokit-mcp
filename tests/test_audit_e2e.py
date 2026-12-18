@@ -539,11 +539,6 @@ def test_simulated_rows_are_the_tips_of_the_tree_returned_as_true():
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="parsimony_informative counts U and T as different states, so infer_tree builds a tree on data the engine sees as identical",
-)
 def test_u_and_t_are_one_state_for_the_no_signal_refusal():
     """cogent3 reads U as T, so to IQ-TREE an alignment whose rows differ only
     by U against T is four identical sequences. The signal check counts U and

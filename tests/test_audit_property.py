@@ -129,12 +129,6 @@ def test_summary_is_invariant_under_case_folding():
         assert cog.to_dict() == upper
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="parsimony_informative counts DNA 'U' and 'T' as two states; cogent3 "
-    "and IQ-TREE read U as T",
-)
 def test_dna_signal_count_matches_the_alignment_the_engine_is_given():
     """alignment.parsimony_informative / require_phylogenetic_signal against
     alignment.to_cogent3: the count must be of the rows the engine receives.
@@ -165,12 +159,6 @@ def test_dna_signal_count_matches_the_alignment_the_engine_is_given():
         alignment.require_phylogenetic_signal(mixed)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="duplicate_groups treats DNA rows that differ only by U/T as "
-    "different sequences",
-)
 def test_duplicate_groups_are_the_engines_identical_rows():
     """alignment.duplicate_groups against alignment.to_cogent3: identical to
     the engine means identical here. `ACGU` and `ACGT` are one DNA sequence
