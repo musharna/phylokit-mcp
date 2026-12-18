@@ -12,7 +12,7 @@ Most paths are given relative to a working directory inside the root, as a
 client sharing the server's directory sends them, so every refusal carries the
 working-directory note `_as_path` adds to a relative path. Two refusals need a
 second process's timing: the parent directory is re-pointed right after
-`is_dir()` answers, the last check before it is opened.
+`_require_parent_dir` answers, the last check before it is opened.
 """
 
 from __future__ import annotations
@@ -63,20 +63,19 @@ def _rel(path: str, cwd: Path) -> str:
     )
 
 
-def _swap_after_is_dir(monkeypatch, target: Path) -> list:
-    """After `target.is_dir()` answers, run the next queued swap, as a second
-    process could in the window before the directory is opened. Returns the
-    queue; with nothing queued the check runs untouched."""
-    real_is_dir = Path.is_dir
+def _swap_after_parent_check(monkeypatch, target: Path) -> list:
+    """After the check that `target` is a directory passes, run the next queued
+    swap, as a second process could in the window before the directory is
+    opened. Returns the queue; with nothing queued the check runs untouched."""
+    real_check = inputs._require_parent_dir
     queue: list = []
 
-    def is_dir(self, *args, **kwargs):
-        answer = real_is_dir(self, *args, **kwargs)
-        if self == target and queue:
+    def check(p, shown, param):
+        real_check(p, shown, param)
+        if p.parent == target and queue:
             queue.pop(0)()
-        return answer
 
-    monkeypatch.setattr(Path, "is_dir", is_dir)
+    monkeypatch.setattr(inputs, "_require_parent_dir", check)
     return queue
 
 
@@ -258,12 +257,12 @@ def test_a_parent_swapped_for_a_file_after_the_check_fails_at_its_own_open(
     dirs, monkeypatch
 ):
     """The directory is opened with O_DIRECTORY, so a parent that stops being
-    a directory after `is_dir()` fails at that open and is named in the
+    a directory after its check fails at that open and is named in the
     refusal. Without the flag a regular file would be opened and the create
     under it fail instead, and a FIFO would block the server in open()."""
     root, _ = dirs
     monkeypatch.chdir(root)
-    swaps = _swap_after_is_dir(monkeypatch, Path("sub"))
+    swaps = _swap_after_parent_check(monkeypatch, Path("sub"))
     assert write_new_file("sub/a.fa", TEXT, "out_path") == str(root / "sub" / "a.fa")
 
     def parent_becomes_a_file():
@@ -288,7 +287,7 @@ def test_a_parent_swapped_to_lead_outside_after_the_check_is_refused_whole(
 ):
     root, outside = dirs
     monkeypatch.chdir(root)
-    swaps = _swap_after_is_dir(monkeypatch, Path("sub"))
+    swaps = _swap_after_parent_check(monkeypatch, Path("sub"))
     assert write_new_file("sub/a.fa", TEXT, "out_path") == str(root / "sub" / "a.fa")
 
     def parent_leads_outside():

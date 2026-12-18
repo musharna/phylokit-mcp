@@ -24,7 +24,7 @@ _INFORMATIVE_STATES = {
     "dna": set("ACGTU"),
     "protein": set("ACDEFGHIKLMNPQRSTVWY"),
 }
-_NAME_OK = re.compile(r"^[A-Za-z0-9_.\-]+$")
+_NAME_OK = re.compile(r"^[A-Za-z0-9_.\-]+\Z")
 
 
 class AlignmentError(ValueError):
