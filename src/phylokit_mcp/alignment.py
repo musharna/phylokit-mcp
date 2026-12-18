@@ -27,9 +27,7 @@ _INFORMATIVE_STATES = {
     "dna": set("ACGT"),
     "protein": set("ACDEFGHIKLMNPQRSTVWY"),
 }
-# `\Z`, not `$`: `$` also matches before a trailing newline, so "a\n" passed.
-# Used with `.match` here and in msa.py, which anchors the start.
-_NAME_OK = re.compile(r"[A-Za-z0-9_.\-]+\Z")
+_NAME_OK = re.compile(r"^[A-Za-z0-9_.\-]+\Z")
 # Every character cogent3 accepts is ASCII, so a few hundred entries hold all
 # the hits. Unbounded, the cache kept one entry per distinct character any
 # caller ever sent: about a million per molecule type, never released.

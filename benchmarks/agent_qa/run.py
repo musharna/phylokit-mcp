@@ -95,10 +95,10 @@ DEFAULT_MODEL = MODEL
 SERVER = "phylokit-mcp==0.6.0"
 # A git spec must name a full commit: a branch or tag can move under a sweep.
 GIT_SPEC = re.compile(
-    r"^git\+https://github\.com/musharna/phylokit-mcp@([0-9a-f]{40})$"
+    r"^git\+https://github\.com/musharna/phylokit-mcp@([0-9a-f]{40})\Z"
 )
 # A PyPI spec must name one release exactly: a range can move under a sweep.
-PYPI_SPEC = re.compile(r"^phylokit-mcp==(\d+\.\d+\.\d+)$")
+PYPI_SPEC = re.compile(r"^phylokit-mcp==(\d+\.\d+\.\d+)\Z")
 # The usage gate: hold later runs at this five-hour use, stop at this seven-day use
 # (0.90 from the tiers brief's amendment of 2026-10-20, 18:50 EDT).
 PAUSE_FIVE_HOUR = 0.85

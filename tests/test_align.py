@@ -255,7 +255,7 @@ def test_a_failing_or_lying_aligner_is_an_error_with_its_stderr(monkeypatch, tmp
     lying = tmp_path / "lying"
     lying.mkdir()
     monkeypatch.setenv(
-        "PATH", _stand_in(lying, "printf '>a\\nACGTACGTAC\\n>b\\nACGTAC-AC-\\n'\n")
+        "PATH", _stand_in(lying, "printf '>s0\\nACGTACGTAC\\n>s1\\nACGTAC-AC-\\n'\n")
     )
     with pytest.raises(msa.MafftFailedError, match="'b'.*altered or dropped"):
         align_sequences(fasta)
@@ -263,7 +263,7 @@ def test_a_failing_or_lying_aligner_is_an_error_with_its_stderr(monkeypatch, tmp
     reorder = tmp_path / "reorder"
     reorder.mkdir()
     monkeypatch.setenv(
-        "PATH", _stand_in(reorder, "printf '>b\\nACGTAC-TAC\\n>a\\nACGTACGTAC\\n'\n")
+        "PATH", _stand_in(reorder, "printf '>s1\\nACGTAC-TAC\\n>s0\\nACGTACGTAC\\n'\n")
     )
     with pytest.raises(msa.MafftFailedError, match="names or order"):
         align_sequences(fasta)
@@ -563,9 +563,11 @@ def test_mafft_failures_report_the_last_4000_characters_and_six_names(
     monkeypatch.setenv("PATH", _wrapping(tmp_path, "renamed", "'s/^>/>x/'", real_path))
     with pytest.raises(msa.MafftFailedError) as exc:
         msa.align(seqs)
+    labels = [f"s{i}" for i in range(8)]
     assert str(exc.value) == (
-        f"MAFFT returned names {['x' + n for n in names][:6]} for input names "
-        f"{names[:6]}; names or order were not preserved."
+        f"MAFFT returned records named {['x' + lb for lb in labels][:6]} for the 8 "
+        f"it was given as {labels[:6]} (input names {names[:6]}); names or "
+        "order were not preserved."
     )
 
     monkeypatch.setenv(

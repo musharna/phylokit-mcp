@@ -383,6 +383,9 @@ def test_server_spec_takes_an_exact_release_or_a_full_commit_and_nothing_else() 
         "phylokit-mcp==0.7",  # not one exact release
         "phylokit-mcp",
         "other-mcp==0.7.0",
+        # `$` matched before a final newline, so these two passed.
+        "phylokit-mcp==0.7.0\n",
+        f"git+https://github.com/musharna/phylokit-mcp@{sha}\n",
     ):
         try:
             run.check_server_spec(bad)

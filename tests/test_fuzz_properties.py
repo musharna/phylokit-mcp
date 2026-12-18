@@ -480,7 +480,7 @@ def test_simulate_alignment_simulates_a_well_formed_tree():
 
 @_settings(200)
 @given(
-    st.lists(st.sampled_from(list(">\nACGT-ab \t")), max_size=40).map("".join),
+    st.lists(st.sampled_from(list(">\nACGT-s01 \t")), max_size=40).map("".join),
     st.integers(-2, 2),
 )
 def test_mafft_output_is_an_alignment_of_the_input_or_a_named_failure(stdout, rc):
@@ -488,7 +488,7 @@ def test_mafft_output_is_an_alignment_of_the_input_or_a_named_failure(stdout, rc
     done = mock.Mock(returncode=rc, stdout=stdout, stderr="")
     with (
         mock.patch.object(msa, "find_mafft", lambda: "/usr/bin/mafft"),
-        mock.patch.object(msa.subprocess, "run", lambda *a, **k: done),
+        mock.patch.object(msa, "_run", lambda *a, **k: done),
     ):
         try:
             out = msa.align(seqs)
@@ -500,10 +500,11 @@ def test_mafft_output_is_an_alignment_of_the_input_or_a_named_failure(stdout, rc
 
 def test_mafft_output_that_aligns_the_input_is_returned():
     # Positive control for the property above.
-    done = mock.Mock(returncode=0, stdout=">a\nACGT\n>b\nACG-\n", stderr="")
+    # MAFFT is handed the records as s0, s1, ... and the names are restored.
+    done = mock.Mock(returncode=0, stdout=">s0\nACGT\n>s1\nACG-\n", stderr="")
     with (
         mock.patch.object(msa, "find_mafft", lambda: "/usr/bin/mafft"),
-        mock.patch.object(msa.subprocess, "run", lambda *a, **k: done),
+        mock.patch.object(msa, "_run", lambda *a, **k: done),
     ):
         assert msa.align({"a": "ACGT", "b": "ACG"}) == {"a": "ACGT", "b": "ACG-"}
 

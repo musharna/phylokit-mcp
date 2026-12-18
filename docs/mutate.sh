@@ -162,7 +162,7 @@ run_mutant "19 'alignment' is right-padding, MAFFT output discarded" \
 
 run_mutant "20 output name/order not checked" \
 	"$SRC/msa.py" \
-	"if list(aligned) != list(seqs):" \
+	"if list(out) != labels:" \
 	"if False:" \
 	"tests/test_align.py"
 
@@ -174,8 +174,8 @@ run_mutant "21 two aligned sequences reported ready for infer_tree" \
 
 run_mutant "22 no wall-clock cap on MAFFT" \
 	"$SRC/msa.py" \
-	"timeout=TIMEOUT_SECONDS," \
-	"timeout=None," \
+	"done = _run(cmd, TIMEOUT_SECONDS, cwd=tmp, env=env)" \
+	"done = _run(cmd, None, cwd=tmp, env=env)" \
 	"tests/test_align.py"
 
 run_mutant "23 per-sequence length cap off" \
