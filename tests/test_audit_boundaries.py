@@ -383,13 +383,17 @@ def test_a_one_site_alignment_is_ufbooted_or_refused_by_name():
 
 @pytest.mark.parametrize("method", ["bootstrap", "ufboot"])
 def test_declared_protein_of_dna_letters_is_bootstrapped_as_protein(method):
+    # No pair near-identical: with two rows one site apart a replicate fits
+    # a branch of a few 1e-6, and piqtree's exact-float match of IQ-TREE's
+    # final tree against its candidate set intermittently raises "likelihood
+    # not found" (seen on #207). Rows of tests/test_bootstrap_sequence_type.py.
     rows = {
-        "a": "ACGTACGTACGTAAGTACGTACCTACGTACGGTACCA",
-        "b": "ACGTACGTACGTAAGTACGTACCTACGTAAGGTACCA",
-        "c": "ACGTTCGTACGAACGTACGAACGTACGTTCGGTTCCA",
-        "d": "ACGTTCGTACGAACGTACGAACGTACGTTAGGTTCCT",
-        "e": "TCGTTCGAACGAACGTTCGAACGTAGGTTCGCTTGCT",
-        "f": "TCGTTCGAACGAACGTTCGAACGTAGGTTAGCTTGCA",
+        "a": "GTTCCACGTGCAAGTCGAATCAATGTACCTAATGTAGGCGAAATAGTAGACCATTTTACA",
+        "b": "ATTCTCCGTGCAAATCAAATCAATGTACGTAATGTAGTCGAAATAGTAGACCATTTTACA",
+        "c": "TTTCCTCAAGCCGTTCAAAACCAGGTCCAGAACGTTGGCCAAACAGAAAACCATTTCACG",
+        "d": "TTTCCTCATGCAGTTCAAAACCATCTCCATAACGTTGGCGTAACAGAAAACCATTACACG",
+        "e": "AATCCTCATGAATATTAGACCCATGTCCGTAATGTAGTCGAAATAGGAAACTATTGTACG",
+        "f": "AATCCTCATGCAAATCAGACCCATATCCGTCATGTAGTCGAAAGAGTAAACTATTGCACG",
     }
     # Positive control: the ML step, which declares the type, fits LG.
     ml = build_ml_tree(rows, "LG", seed=1, moltype="protein")
@@ -404,15 +408,6 @@ def test_declared_protein_of_dna_letters_is_bootstrapped_as_protein(method):
     assert out["alignment"]["moltype"] == "protein"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=BUG,
-    reason=(
-        "alignment.py:24,226 count DNA U and T as two states, though cogent3 "
-        "and IQ-TREE read U as T: a signal-free alignment passes the no-signal "
-        "check (fixed by open PR #159)"
-    ),
-)
 def test_dna_u_and_t_are_one_state_in_the_signal_count():
     # Positive control: two real states, each in two taxa, at two sites.
     real = {"a": "TTAC", "b": "TTAC", "c": "GGAC", "d": "GGAC"}
