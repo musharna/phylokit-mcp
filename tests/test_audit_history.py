@@ -408,7 +408,7 @@ def test_model_statistics_are_read_where_piqtrees_name_parser_fails():
     questions = json.loads(key.read_text(encoding="utf-8"))["questions"]
     (q23,) = [q for q in questions if q["id"] == "q23"]
     aln = to_cogent3(parse_fasta(q23["files"]["alignment.fasta"]), "dna")
-    with pytest.raises(ValueError, match=r"^Unknown substitution model: 'K3Pu'$"):
+    with pytest.raises(ValueError, match=r"^Unknown substitution model: 'K3Pu'\Z"):
         piqtree.model_finder(aln, rand_seed=1)
     stats = inference.model_finder_stats(aln, 1)
     winners = {
@@ -417,7 +417,7 @@ def test_model_statistics_are_read_where_piqtrees_name_parser_fails():
     # The name piqtree's own call failed on is among the winners we rank.
     assert "K3Pu+F" in winners.values(), winners
     assert len(inference.rank_models(stats, len(aln))) == len(stats) > 1
-    with pytest.raises(ValueError, match=r"^Unknown substitution model: 'K3Pu'$"):
+    with pytest.raises(ValueError, match=r"^Unknown substitution model: 'K3Pu'\Z"):
         make_model("K3Pu+F")
 
 
@@ -864,7 +864,7 @@ def test_a_refusal_reaches_the_client_whole_and_a_crash_stays_one():
     with pytest.raises(ToolError) as exc:
         wrapped(kind="value")
     assert str(exc.value) == "why, in full"
-    with pytest.raises(RuntimeError, match=r"^a bug$"):
+    with pytest.raises(RuntimeError, match=r"^a bug\Z"):
         wrapped(kind="runtime")
 
     mcp = server.build_server()
