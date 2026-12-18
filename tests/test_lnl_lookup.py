@@ -46,6 +46,11 @@ TIPS = set(REPLICATE)
 # with probability about 0.95**400, 1e-9.
 MAX_CALLS = 400
 
+# Written out, not imported from engine: a test that read the text from the
+# module would agree with whatever it held. This copy and `engine.LNL_NOT_FOUND`
+# are each checked against the message piqtree itself raises (in
+# test_the_lnl_is_read_from_the_candidate_with_the_final_topology), so a
+# rewording on either side fails there by name.
 LNL_NOT_FOUND = "IQ-TREE output is malformed, likelihood not found."
 
 
@@ -67,13 +72,21 @@ def test_a_search_whose_final_tree_drifts_from_its_candidate_still_returns(
 
     monkeypatch.setattr(pt, "build_tree", watched)
 
-    # Positive control: a call piqtree answers itself.
+    # Positive control: a call piqtree answers itself. Bounded like the loop
+    # below: if piqtree's own lookup failed on every call, an unbounded wait
+    # here would hang the run instead of reporting it.
     normal = None
-    while normal is None:
+    for _ in range(MAX_CALLS):
         n_before = len(raw_failures)
         tree = build_ml_tree(REPLICATE, "LG", seed=1, moltype="protein")
         if len(raw_failures) == n_before:
             normal = tree
+            break
+    assert normal is not None, (
+        f"piqtree's own lookup failed on all {MAX_CALLS} calls "
+        f"({len(raw_failures)} raw failures, the last {raw_failures[-1]!r}), so "
+        "no tree from the normal path exists to compare a recovered one with"
+    )
     normal_splits = canonical_splits(normal, TIPS)
     normal_lnl = tree_log_likelihood(normal)
 
@@ -130,6 +143,10 @@ def test_the_lnl_is_read_from_the_candidate_with_the_final_topology():
     with pytest.raises(ParseIqTreeError) as exc:
         iq._process_tree_yaml(drifted, list("abcdef"), iq.make_model("LG"))
     assert str(exc.value) == LNL_NOT_FOUND
+    assert engine.LNL_NOT_FOUND == str(exc.value), (
+        "engine.build_tree recovers only from this exact text, and it is no "
+        "longer the message piqtree raises"
+    )
 
     matched = engine.match_final_topology(drifted)
     tree = iq._process_tree_yaml(matched, list("abcdef"), iq.make_model("LG"))
@@ -149,7 +166,25 @@ def test_the_lnl_is_read_from_the_candidate_with_the_final_topology():
     lonely["PhyloTree"] = {"newick": drifted_newick}
     with pytest.raises(ParseIqTreeError) as none:
         engine.match_final_topology(lonely)
-    assert str(none.value).startswith(LNL_NOT_FOUND)
+    assert str(none.value) == (
+        f"{LNL_NOT_FOUND} 0 of IQ-TREE's 1 candidate trees have the final "
+        "tree's topology; exactly one must."
+    )
+
+    # Two candidates with the final tree's topology are refused too: which
+    # lnL belongs to it cannot be told, so neither is reported. IQ-TREE keeps
+    # one per topology; this is the guard if it ever does not.
+    twice = dict(
+        tree_yaml,
+        CandidateSet={0: f"{lnl} {cand}", 1: f"{lnl - 1.0} {cand}"},
+        PhyloTree={"newick": drifted_newick},
+    )
+    with pytest.raises(ParseIqTreeError) as two:
+        engine.match_final_topology(twice)
+    assert str(two.value) == (
+        f"{LNL_NOT_FOUND} 2 of IQ-TREE's 2 candidate trees have the final "
+        "tree's topology; exactly one must."
+    )
 
 
 def test_any_other_parse_error_is_not_retried(monkeypatch):
