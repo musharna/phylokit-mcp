@@ -328,7 +328,7 @@ def test_a_trees_file_is_split_exactly_and_many_trees_are_refused(
     **_DEFECT,
     reason=(
         "_two_trees materialises every ';'-separated piece before counting to "
-        "two: a refused trees_path costs ~35x its size (server.py:488)"
+        "two: a refused trees_path costs ~35x its size (server.py:547, _split_trees)"
     ),
 )
 def test_a_trees_file_with_many_trees_is_refused_within_a_memory_bound(
@@ -399,7 +399,7 @@ def test_simulate_alignment_takes_a_tree_at_the_tip_cap_and_refuses_past_it(
     **_DEFECT,
     reason=(
         "simulate_alignment builds the whole tree, twice, before refusing more "
-        "than MAX_TAXA tips: 4 nodes per tip, unbounded (server.py:600-602)"
+        "than MAX_TAXA tips: 4 nodes per tip, unbounded (server.py:699-701)"
     ),
 )
 def test_simulate_alignment_refuses_a_tree_past_the_tip_cap_without_building_it(
@@ -569,12 +569,16 @@ def test_newick_supported_nests_every_split_at_max_taxa():
     )
 
 
-def test_map_column_work_is_linear_in_the_number_of_columns():
-    """At a gap, `map_column` looks outward for the nearest residue on each
-    side. With every row a gap from column 2 to the second-last, each of those
-    walks crosses half the row: the work is rows x columns, the input's own
-    size, and doubling the columns doubles it. An index rebuilt per column, or
-    a walk per residue, would square it.
+def test_map_column_work_is_at_most_linear_in_the_number_of_columns():
+    """At a gap, `map_column` finds the nearest residue on each side. With
+    every row a gap from column 2 to the second-last, that search crosses half
+    of every row, so doubling the columns may at most double the work. An
+    index rebuilt per column, or a walk per residue, would square it.
+
+    Only a ceiling, no floor: since #164, `map_column` counts with
+    `str.count`, in C, so the Python steps this counter sees no longer grow
+    with the columns at all (183 at both sizes). Asserting that they grow
+    would pin an implementation, not a cost.
     """
     n_rows = 10
 
@@ -609,7 +613,7 @@ def test_map_column_work_is_linear_in_the_number_of_columns():
     assert str(caught.value) == (
         "column must be 1-1000 (the alignment has 1000 columns); got 1001."
     )
-    assert 1.8 <= large / small <= 2.5, (small, large, large / small)
+    assert large / small <= 2.5, (small, large, large / small)
 
 
 def test_the_counters_measure_what_they_claim():
