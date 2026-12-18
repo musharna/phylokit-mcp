@@ -8,8 +8,11 @@ value the document states. Each also carries a positive control: the legitimate
 path the refusal sits beside still succeeds, or the parser that reads the claim
 is shown to notice a change.
 
-Tests marked `xfail(strict=True)` reproduce a place where the documented
-behaviour and the code disagree today. They pass (as xfail) while the bug is
+Tests marked `xfail(strict=True, raises=KnownBug)` reproduce a place where the
+documented behaviour and the code disagree today. Only `known_bug(...)`, at the
+one line that states the documented behaviour, raises KnownBug, so a positive
+control that fails earlier in the same test is an ordinary failure, never
+absorbed as "the bug is still there". They pass (as xfail) while the bug is
 there and fail the suite once it is fixed, so the marker comes off with the fix.
 """
 
@@ -28,7 +31,6 @@ from pathlib import Path
 
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
-from piqtree.exceptions import IqTreeError
 
 from phylokit_mcp import inputs, msa, roots, server
 from phylokit_mcp.alignment import AlignmentError
@@ -66,6 +68,18 @@ def _fasta(seqs: dict[str, str]) -> str:
 def _call(name: str, args: dict):
     """Call a tool the way a client does: through MCPServer.call_tool."""
     return asyncio.run(server.build_server().call_tool(name, args))
+
+
+class KnownBug(Exception):
+    """The documented behaviour is not what the code does. Raised only by
+    `known_bug`, so `xfail(raises=KnownBug)` cannot match an AssertionError,
+    IqTreeError or ValueError from anything else in the test."""
+
+
+def known_bug(holds: bool, claim: str) -> None:
+    """The one line an xfail test names: raise KnownBug if `claim` is false."""
+    if not holds:
+        raise KnownBug(claim)
 
 
 @pytest.fixture
@@ -356,7 +370,7 @@ def test_readme_relative_and_home_paths_resolve_on_the_server(
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=KnownBug,
     reason="README/SECURITY say every tool taking FASTA or Newick takes a path; "
     "simulate_alignment takes Newick and has no path parameter",
 )
@@ -389,7 +403,10 @@ def test_every_tool_that_takes_fasta_or_newick_also_takes_a_path():
     assert takes_text["align_sequences"] == ["fasta_path"]
     assert takes_text["map_positions"] == ["fasta_path"]
     # The documented claim, for the one that takes Newick as `newick`.
-    assert takes_text["simulate_alignment"] != []
+    known_bug(
+        takes_text["simulate_alignment"] != [],
+        "simulate_alignment takes Newick but no *_path parameter",
+    )
 
 
 def test_readme_alignment_refusals_gapped_and_ragged():
@@ -472,14 +489,10 @@ def lg_protein():
     return simulate_alignment(TRUE_NEWICK, model="LG", length=80, seed=4)["fasta"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=IqTreeError,
-    reason="bootstrap.py:206 builds each replicate without -st AA, so a declared "
-    "protein alignment of only A/C/G/T is sniffed as DNA: IqTreeError 'File not "
-    "found LG', a masked crash",
-)
 def test_declared_protein_of_acgt_gets_a_nonparametric_bootstrap(lg_protein):
+    """README: "declared, never sniffed". Each replicate is built with the
+    declared type, so an A/C/G/T-only protein alignment is not read as DNA
+    (it was, before 9a75278: IqTreeError 'File not found LG')."""
     # Positive control: protein IQ-TREE cannot mistake for DNA is bootstrapped.
     real = infer_tree(
         fasta=lg_protein, model="LG", replicates=20, sequence_type="protein"
@@ -493,14 +506,8 @@ def test_declared_protein_of_acgt_gets_a_nonparametric_bootstrap(lg_protein):
     assert out["support"]["replicates"] == 20
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=IqTreeError,
-    reason="bootstrap.py:286 runs UFBoot2 without -st AA, so a declared protein "
-    "alignment of only A/C/G/T is sniffed as DNA: IqTreeError 'File not found "
-    "LG', a masked crash",
-)
 def test_declared_protein_of_acgt_gets_ufboot_support(lg_protein):
+    """The same for UFBoot2, whose single IQ-TREE run builds the ML tree."""
     real = infer_tree(
         fasta=lg_protein, model="LG", sequence_type="protein", support_method="ufboot"
     )
@@ -667,9 +674,17 @@ def test_install_without_mafft_the_other_tools_work(
             "map_positions",
             {"aligned": False, "fasta": unaligned, "sequence": "a", "position": 1},
         )
-    assert str(unmapped.value) == text.replace(
-        "tool align_sequences:", "tool map_positions:", 1
-    )
+    # The refusal reaches the client and names the install. Which tool its
+    # body names is test_map_positions_mafft_refusal_names_map_positions.
+    unmapped_text = str(unmapped.value)
+    assert unmapped_text.startswith("Error executing tool map_positions: ")
+    assert " needs the MAFFT binary on PATH and it was not found." in unmapped_text
+    for how in (
+        "apt install mafft",
+        "brew install mafft",
+        "conda install -c bioconda mafft",
+    ):
+        assert f"`{how}`" in unmapped_text
     # "the other tools work without it" -- each one, for real.
     mapped = map_positions(aligned=True, fasta=">a\nAC-GT\n>b\nACAGT\n", column=3)
     assert mapped["rows"]["a"] == {"position": None, "residue": "-", "between": [2, 3]}
@@ -993,15 +1008,11 @@ def test_compare_trees_docstring_trees_path_holds_a_then_b(no_roots, tmp_path):
     assert compare_trees("((a,b),(c,d),e);", "(e,(d,c),(b,a));")["robinson_foulds"] == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="compare_trees(trees_path=) splits the file on every ';', so a quoted "
-    "Newick label containing ';' is refused though the same two trees work inline",
-)
 def test_trees_path_reads_two_trees_whose_quoted_labels_hold_a_semicolon(
     no_roots, tmp_path
 ):
+    """compare_trees: trees_path holds "exactly two Newick trees". A ';' inside
+    a quoted label is not a separator (split on every ';' before 74c3af3)."""
     a, b = "('a;x',b,(c,d));", "('a;x',c,(b,d));"
     inline = compare_trees(a, b)
     # Positive control: inline, these are two valid trees on taxa a;x, b, c, d.
@@ -1160,7 +1171,7 @@ def test_readme_links_point_at_files_and_headings_that_exist():
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=KnownBug,
     reason="parsimony_informative/duplicate_groups treat DNA 'U' and 'T' as different "
     "states, so identical sequences pass the no-signal refusal and get a tree",
 )
@@ -1181,6 +1192,99 @@ def test_signal_refusal_holds_for_rna_spelled_sequences():
         == 1
     )
     mixed = {"a": "AAAATTTT", "b": "AAAATTTT", "c": "AAAAUUUU", "d": "AAAAUUUU"}
-    assert server.summarise(mixed).n_parsimony_informative == 0
-    with pytest.raises(AlignmentError):
+    stats = server.summarise(mixed)
+    known_bug(
+        (stats.n_parsimony_informative, stats.duplicate_sequences)
+        == (0, [["a", "b", "c", "d"]]),
+        "U and T are counted as different DNA states",
+    )
+    with pytest.raises(AlignmentError) as refused:
         infer_tree(fasta=_fasta(mixed), model="JC", replicates=20)
+    assert str(refused.value).startswith(
+        "This alignment carries no phylogenetic signal. All 4 sequences are identical."
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    raises=KnownBug,
+    reason="msa.py:50 _INSTALL_HINT always says 'align_sequences needs the MAFFT "
+    "binary', so map_positions(aligned=False) refuses in another tool's name",
+)
+def test_map_positions_mafft_refusal_names_map_positions(monkeypatch, tmp_path):
+    """docs/INSTALL.md: map_positions on unaligned input needs MAFFT too. Its
+    refusal should say so of map_positions, the tool the caller called."""
+    monkeypatch.setenv("PATH", str(tmp_path))
+    unaligned = _fasta({"a": "ACGTACGT", "b": "ACGTTACGT"})
+    # Positive control: align_sequences' refusal names align_sequences.
+    with pytest.raises(msa.MafftUnavailableError) as aligning:
+        align_sequences(fasta=unaligned)
+    assert str(aligning.value).startswith("align_sequences needs the MAFFT binary")
+    with pytest.raises(msa.MafftUnavailableError) as mapping:
+        map_positions(aligned=False, fasta=unaligned, sequence="a", position=1)
+    known_bug(
+        not str(mapping.value).startswith("align_sequences ")
+        and "map_positions" in str(mapping.value),
+        "map_positions' MAFFT refusal names align_sequences",
+    )
+
+
+def test_known_bug_xfail_absorbs_only_the_named_line(tmp_path):
+    """`xfail(strict=True, raises=KnownBug)`, run by a real pytest: the bug
+    line raising is xfailed; a positive control failing BEFORE it, with the
+    exception type the old markers named, is a plain failure; and the bug
+    line passing is a strict XPASS, which fails the run."""
+    probe = tmp_path / "test_probe.py"
+    probe.write_text(
+        "import pytest\n"
+        "from tests.test_audit_docs import KnownBug, known_bug\n"
+        "mark = pytest.mark.xfail(strict=True, raises=KnownBug, reason='r')\n"
+        "@mark\n"
+        "def test_bug_still_there():\n"
+        "    assert 1 + 1 == 2\n"
+        "    known_bug(False, 'the documented claim')\n"
+        "@mark\n"
+        "def test_control_broke():\n"
+        "    assert 1 + 1 == 3\n"
+        "    known_bug(False, 'the documented claim')\n"
+        "@mark\n"
+        "def test_control_raised_value_error():\n"
+        "    int('not a number')\n"
+        "    known_bug(False, 'the documented claim')\n"
+        "@mark\n"
+        "def test_bug_fixed():\n"
+        "    known_bug(True, 'the documented claim')\n"
+    )
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "pytest",
+            "-q",
+            "-rA",
+            "-p",
+            "no:cacheprovider",
+            "--rootdir",
+            str(tmp_path),
+            str(probe),
+        ],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=300,
+        check=False,
+    )
+    outcomes = {
+        name: kind
+        for kind, name in re.findall(
+            r"^(XFAIL|FAILED|PASSED|XPASS)\S* \S*::(\w+)", done.stdout, re.MULTILINE
+        )
+    }
+    assert outcomes == {
+        "test_bug_still_there": "XFAIL",
+        "test_control_broke": "FAILED",
+        "test_control_raised_value_error": "FAILED",
+        "test_bug_fixed": "FAILED",
+    }, done.stdout
+    assert done.returncode == 1
+    assert "[XPASS(strict)]" in done.stdout
