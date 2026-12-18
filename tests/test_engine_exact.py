@@ -97,3 +97,33 @@ def test_iqtree_version_is_the_compiled_builds_and_unknown_when_absent(monkeypat
     assert engine.iqtree_version() == "unknown"
     monkeypatch.setattr(engine, "piqtree", _Versioned)
     assert engine.iqtree_version() == "3.2"
+
+
+@pytest.mark.parametrize(
+    "method",
+    [
+        ["bootstrap"],
+        {"bootstrap": 1},
+        {"bootstrap"},
+        bytearray(b"bootstrap"),
+    ],
+    ids=["list", "dict", "set", "bytearray"],
+)
+def test_reproducibility_refuses_an_unhashable_method_as_a_value_error(method):
+    """An unhashable method was a bare TypeError from the dict lookup
+    (`unhashable type: 'list'`), not the module's refusal: every refusal here
+    is a ValueError, the type the server turns into text a client can read.
+    It is now refused like any other unmeasured method, by name; the measured
+    methods still answer."""
+    with pytest.raises(ValueError) as caught:
+        engine.reproducibility(method)
+    assert type(caught.value) is ValueError
+    assert str(caught.value) == (
+        f"no measured support drift for support_method {method!r}"
+    )
+
+    # Positive control: the same call with a measured method answers.
+    assert (
+        engine.reproducibility("bootstrap")["max_support_drift_within_process"] == 0.05
+    )
+    assert engine.reproducibility("ufboot")["max_support_drift_within_process"] is None

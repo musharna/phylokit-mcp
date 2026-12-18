@@ -38,6 +38,7 @@ from typing import Any
 import numpy as np
 
 from .engine import is_integer, piqtree
+from .inference import sequence_type_option
 from .splits import Split, canonical_splits, format_split
 
 # Below this a support value is mostly sampling noise in its own right: the
@@ -198,12 +199,22 @@ def bootstrap_support(
     rng = np.random.default_rng(seed)
     pt = piqtree()
     for _ in range(replicates):
+        # `to_cogent3` refuses an unknown moltype by name, so it runs before
+        # `sequence_type_option`, which has no refusal of its own for one.
         replicate = to_cogent3(resample_columns(seqs, rng), moltype)
         # The engine seed is held FIXED across replicates on purpose. The
         # randomness being measured is the resampling of sites, not the search
         # heuristic's starting point; varying both would fold search noise into
-        # a number that is reported as sampling uncertainty.
-        tree = pt.build_tree(replicate, model, rand_seed=seed)
+        # a number that is reported as sampling uncertainty. The declared type
+        # is stated as `build_ml_tree` states it: left out, IQ-TREE guesses it
+        # from the characters, and the replicates ran on a different type from
+        # the ML tree they are counted against.
+        tree = pt.build_tree(
+            replicate,
+            model,
+            rand_seed=seed,
+            other_options=sequence_type_option(moltype),
+        )
         for split in canonical_splits(tree, tips):
             counts[split] = counts.get(split, 0) + 1
 
@@ -283,11 +294,15 @@ def ufboot_tree(
     validate_replicates(replicates, "ufboot")
     from .alignment import to_cogent3
 
+    # Converted first: it refuses an unknown moltype by name, which
+    # `sequence_type_option` does not.
+    aln = to_cogent3(seqs, moltype)
     tree = piqtree().build_tree(
-        to_cogent3(seqs, moltype),
+        aln,
         model,
         rand_seed=seed,
         bootstrap_replicates=replicates,
+        other_options=sequence_type_option(moltype),
     )
     tips = set(seqs)
     support = support_by_split(tree, tips, replicates)

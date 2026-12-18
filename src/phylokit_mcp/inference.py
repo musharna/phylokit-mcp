@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from .engine import piqtree
@@ -120,10 +121,17 @@ def rank_models(
         aic, aicc, bic = _information_criteria(float(lnl), int(k), n_sites)
         scored.append(ModelScore(name, float(lnl), int(k), aic, aicc, bic, delta=0.0))
 
+    # Where AICc is undefined (n-k-1 <= 0) the model is ranked as IQ-TREE ranks
+    # it: AIC + 2k(k+1)/max(n-k-1, 1) (main/phylotesting.cpp,
+    # `computeInformationScores`), the largest correction it can have. Its AIC
+    # alone dropped the correction from exactly the models AICc penalises
+    # most: on 12 taxa x 30 sites, GTR+F+ASC (29 parameters) won where
+    # ModelFinder chose JC+ASC. The reported `aicc` stays None.
     def key(m: ModelScore) -> float:
+        k = m.n_free_parameters
         value = {
             "AIC": m.aic,
-            "AICc": m.aicc if m.aicc is not None else m.aic,
+            "AICc": m.aicc if m.aicc is not None else m.aic + 2 * k * (k + 1),
             "BIC": m.bic,
         }
         return value[criterion]
@@ -311,8 +319,23 @@ def select_model(
     """
     from .alignment import to_cogent3
 
-    if models is not None and not models:
-        raise ValueError("models is empty; omit it to rank every model.")
+    # Checked here, before ModelFinder: `models` was first read by
+    # `restrict_models` after every model had been fitted, where a non-string
+    # name was a bare TypeError and a bare string was split into characters.
+    if models is not None:
+        if isinstance(models, (str, bytes)) or not isinstance(models, Iterable):
+            raise ValueError(
+                f"models must be a list of model names (strings), got {models!r}."
+            )
+        models = list(models)
+        not_names = [m for m in models if not isinstance(m, str)]
+        if not_names:
+            raise ValueError(
+                "models must be a list of model names (strings); these are "
+                f"not: {not_names!r}."
+            )
+        if not models:
+            raise ValueError("models is empty; omit it to rank every model.")
     n_sites = len(next(iter(seqs.values())))
     stats = model_finder_stats(to_cogent3(seqs, moltype), seed)
     resolved: dict[str, str] = {}
@@ -353,8 +376,20 @@ def select_model(
 _MODEL_KIND_TO_MOLTYPE = {"nucleotide": "dna", "protein": "protein"}
 
 
+# IQ-TREE's lowest gamma shape (MIN_GAMMA_SHAPE, utils/tools.h): a fixed shape
+# below it is fitted as this value.
+MIN_GAMMA_SHAPE = 0.02
+# Above this a fixed shape is refused. IQ-TREE's chi-square quantile (AS 91)
+# iterates on exp(lnGamma(shape) + ...), whose rounding error grows with the
+# shape; measured on piqtree 0.8.3: G4 at 2.7e15-7.2e15 and G16 at 1e15 ran
+# over 60 s, 1e20 ran 605 s, all under the server's one engine lock. Every
+# sampled shape up to 1e12, G2 to G32, ran in the usual time; this is two
+# orders under that. IQ-TREE itself never estimates a shape above 1000.
+MAX_FIXED_GAMMA_SHAPE = 1e10
+
+
 def _require_finite_parameters(model: str, parsed) -> None:
-    """Refuse a model whose fixed parameters are not all finite numbers.
+    """Refuse a model whose fixed parameters IQ-TREE would not use as given.
 
     piqtree's parser reads each `{...}` value with Python's `float`, which
     accepts "nan" and "inf", and passes them on. IQ-TREE then aborts the whole
@@ -362,6 +397,15 @@ def _require_finite_parameters(model: str, parsed) -> None:
     0.8.3): every later call, and every other client, loses the server. The
     values are read from the string piqtree hands the engine, `str(parsed)`,
     where every brace group is a comma-separated list of floats.
+
+    Finite is not enough for the rate-heterogeneity values, which IQ-TREE
+    substitutes without a word (model/rategamma.cpp): a gamma shape of 0 or
+    less is estimated instead of fixed, so `JC+G{-1}` was fitted as `JC+G`
+    and reported as `JC+G{-1}`; a shape under MIN_GAMMA_SHAPE is fitted as
+    MIN_GAMMA_SHAPE; one above MAX_FIXED_GAMMA_SHAPE can hold the engine for
+    many minutes; and a negative free-rate weight is fitted as a negative
+    share of the sites. These are read from piqtree's parsed rate model, whose
+    attributes hold the values `str(parsed)` writes.
     """
     for group in re.findall(r"\{([^{}]*)\}", str(parsed)):
         for item in group.split(","):
@@ -375,6 +419,30 @@ def _require_finite_parameters(model: str, parsed) -> None:
                     "not a finite number. Fixed rates, frequencies and shape "
                     "parameters must be finite, e.g. 'GTR+G{0.5}'."
                 )
+    # Plain attributes, not piqtree's properties: no call into the engine's
+    # API, which `benchmarks/perf` counts. Each is None where the model has no
+    # rate model or leaves its values to be estimated.
+    rate_model = getattr(getattr(parsed, "rate_type", None), "rate_model", None)
+    shape = getattr(rate_model, "alpha", None)
+    if shape is not None and not MIN_GAMMA_SHAPE <= shape <= MAX_FIXED_GAMMA_SHAPE:
+        raise ValueError(
+            f"Model {model!r} fixes the gamma shape at {shape!r}, outside the "
+            f"{MIN_GAMMA_SHAPE:g} to {MAX_FIXED_GAMMA_SHAPE:g} that IQ-TREE fits "
+            "as given: it estimates a shape of 0 or less instead of fixing it, "
+            f"fits a smaller one as {MIN_GAMMA_SHAPE:g}, and can run for many "
+            "minutes on a larger one. Write '+G' with no value to estimate the "
+            "shape."
+        )
+    weights = getattr(rate_model, "weights", None)
+    rates = getattr(rate_model, "rates", None)
+    if weights is not None and rates is not None and min(weights + rates) < 0:
+        raise ValueError(
+            f"Model {model!r} fixes a free-rate weight or rate below 0 (weights "
+            f"{weights!r}, rates {rates!r}). IQ-TREE fits a negative weight as "
+            "a negative share of the sites and reports its likelihood, and "
+            "refuses a negative rate only once the run has started. Free-rate "
+            "weights and rates must be 0 or more."
+        )
 
 
 def model_moltype(model: str) -> str:

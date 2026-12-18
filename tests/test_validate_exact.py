@@ -102,6 +102,19 @@ def test_newick_hostile_name_refused_every_allowed_character_accepted():
     assert validate({"Az09_.-x": "ACGT", "b": "ACGT", "c": "ACGT", "d": "ACGT"}) is None
 
 
+def test_name_with_a_final_newline_refused():
+    """`_NAME_OK` ended in `$`, which also matches before a final newline, so
+    `validate` passed "a\\n" while refusing "a\\nb"."""
+    seqs = {"a\n": "ACGT", "b": "ACGA", "c": "TCGT", "d": "TCGA"}
+    assert _refusal(seqs) == (
+        "Sequence name 'a\\n' contains characters that are unsafe in Newick "
+        "(the tree format uses ,:;() as syntax). Use letters, digits, "
+        "underscore, dot or hyphen."
+    )
+    # Positive control: the same name without the newline passes.
+    assert validate(VALID) is None
+
+
 def test_dna_refusal_by_default_lists_first_eight_and_carries_both_hints():
     """Ten rejected characters, `*` among them, under the default molecule
     type: the message names `dna`, lists the first eight sorted, and carries
