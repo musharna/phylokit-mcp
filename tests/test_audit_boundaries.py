@@ -383,13 +383,17 @@ def test_a_one_site_alignment_is_ufbooted_or_refused_by_name():
 
 @pytest.mark.parametrize("method", ["bootstrap", "ufboot"])
 def test_declared_protein_of_dna_letters_is_bootstrapped_as_protein(method):
+    # No pair near-identical: with two rows one site apart a replicate fits
+    # a branch of a few 1e-6, and piqtree's exact-float match of IQ-TREE's
+    # final tree against its candidate set intermittently raises "likelihood
+    # not found" (seen on #207). Rows of tests/test_bootstrap_sequence_type.py.
     rows = {
-        "a": "ACGTACGTACGTAAGTACGTACCTACGTACGGTACCA",
-        "b": "ACGTACGTACGTAAGTACGTACCTACGTAAGGTACCA",
-        "c": "ACGTTCGTACGAACGTACGAACGTACGTTCGGTTCCA",
-        "d": "ACGTTCGTACGAACGTACGAACGTACGTTAGGTTCCT",
-        "e": "TCGTTCGAACGAACGTTCGAACGTAGGTTCGCTTGCT",
-        "f": "TCGTTCGAACGAACGTTCGAACGTAGGTTAGCTTGCA",
+        "a": "GTTCCACGTGCAAGTCGAATCAATGTACCTAATGTAGGCGAAATAGTAGACCATTTTACA",
+        "b": "ATTCTCCGTGCAAATCAAATCAATGTACGTAATGTAGTCGAAATAGTAGACCATTTTACA",
+        "c": "TTTCCTCAAGCCGTTCAAAACCAGGTCCAGAACGTTGGCCAAACAGAAAACCATTTCACG",
+        "d": "TTTCCTCATGCAGTTCAAAACCATCTCCATAACGTTGGCGTAACAGAAAACCATTACACG",
+        "e": "AATCCTCATGAATATTAGACCCATGTCCGTAATGTAGTCGAAATAGGAAACTATTGTACG",
+        "f": "AATCCTCATGCAAATCAGACCCATATCCGTCATGTAGTCGAAAGAGTAAACTATTGCACG",
     }
     # Positive control: the ML step, which declares the type, fits LG.
     ml = build_ml_tree(rows, "LG", seed=1, moltype="protein")
