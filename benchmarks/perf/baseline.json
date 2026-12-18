@@ -40,6 +40,7 @@
    "diagnostics.py:thin_information": 1,
    "diagnostics.py:threads_not_pinned": 1,
    "diagnostics.py:unsupported_clades": 1,
+   "engine.py:build_tree": 21,
    "engine.py:engine_version": 1,
    "engine.py:iqtree_version": 1,
    "engine.py:is_integer": 3,

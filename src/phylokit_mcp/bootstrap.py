@@ -37,7 +37,7 @@ from typing import Any
 
 import numpy as np
 
-from .engine import is_integer, piqtree
+from .engine import build_tree, is_integer, piqtree
 from .inference import sequence_type_option
 from .splits import Split, canonical_splits, format_split
 
@@ -209,7 +209,8 @@ def bootstrap_support(
         # is stated as `build_ml_tree` states it: left out, IQ-TREE guesses it
         # from the characters, and the replicates ran on a different type from
         # the ML tree they are counted against.
-        tree = pt.build_tree(
+        tree = build_tree(
+            pt,
             replicate,
             model,
             rand_seed=seed,
@@ -297,7 +298,8 @@ def ufboot_tree(
     # Converted first: it refuses an unknown moltype by name, which
     # `sequence_type_option` does not.
     aln = to_cogent3(seqs, moltype)
-    tree = piqtree().build_tree(
+    tree = build_tree(
+        piqtree(),
         aln,
         model,
         rand_seed=seed,

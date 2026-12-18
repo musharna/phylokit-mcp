@@ -9,8 +9,9 @@ exception or text (`reproduces`). So a positive control that breaks, even with
 the same exception type as the bug, is reported as a failure, not absorbed as
 the expected one; and a fix turns the test into an XPASS that must be
 acknowledged. Three bugs this audit found were fixed on main while it was in
-review (#160, #162, #167), and a fourth by #161; their tests now run unmarked,
-as regression tests.
+review (#160, #162, #167), a fourth by #161, and a fifth (identical-row
+replicates) by engine.build_tree's topology match; their tests now run
+unmarked, as regression tests.
 
 What an MCP caller sees for a non-ValueError ("a masked crash") is the single
 line `Error executing tool <name>`; `_surfaces_refusals` converts ValueError
@@ -158,16 +159,12 @@ THIN = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason=(
-        "bootstrap.py:206: a replicate that resamples to identical rows makes "
-        "IQ-TREE fail ('likelihood not found'), crashing infer_tree after the ML "
-        "search"
-    ),
-)
 def test_a_bootstrap_replicate_with_identical_rows_does_not_crash_infer_tree():
+    """Regression test. Found by this audit as a strict xfail: a replicate
+    that resamples to identical rows made piqtree's lnL lookup fail ('likelihood
+    not found'), crashing infer_tree after the ML search. Fixed by
+    engine.build_tree, which reads the lnL from the candidate with the final
+    tree's topology (tests/test_lnl_lookup.py)."""
     # The input is valid for infer_tree: one informative site.
     assert parsimony_informative(THIN, "dna") == 1
     require_phylogenetic_signal(THIN, "dna")

@@ -34,6 +34,19 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   - The per-character cache is bounded. It used to keep one entry for every
     distinct character any caller sent, for the life of the server process.
 
+- **`infer_tree` no longer fails now and then with `likelihood not found`.**
+  piqtree reads a tree's log-likelihood by finding the final tree in IQ-TREE's
+  list of candidate trees, comparing every branch length exactly. IQ-TREE
+  reads the clock during its search, and the final tree's lengths sometimes
+  differ from its candidate's in the last digits; piqtree then raised
+  `IQ-TREE output is malformed, likelihood not found` for a search that had
+  succeeded (about 1 search in 20 on one 6-taxon protein replicate, and one
+  failed bootstrap replicate failed the whole call, as an MCP client's
+  `Error executing tool infer_tree`). On that error the search is now run
+  again and the log-likelihood is taken from the candidate with the final
+  tree's topology. The same change fixes a bootstrap replicate whose
+  resampled rows are all identical, which failed this way every time.
+
 - **`map_positions` no longer takes 40 times its input in memory.** It built
   a list with one entry per column for every row to answer a question about
   one column: a 32 MiB alignment of two rows (the input cap) took 1.3 GB and
