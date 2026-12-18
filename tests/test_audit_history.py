@@ -551,7 +551,8 @@ def test_tied_conflicting_clades_are_ordered_by_name_not_first_sighting(monkeypa
     script = iter([first] + [both] * 18 + [last])
 
     class Engine:
-        def build_tree(self, aln, model, rand_seed):
+        def build_tree(self, aln, model, rand_seed, **options):
+            assert options in ({}, {"other_options": "-st DNA"})
             return next(script)
 
     monkeypatch.setattr(boot, "piqtree", lambda: Engine())
@@ -938,6 +939,117 @@ def test_a_call_without_a_request_runs_inline_and_beats_still_increase(monkeypat
 
 
 # ===========================================================================
+# Fixed on main while this audit was open. Each began here as a strict xfail
+# and now guards the fix: exact refusals beside the legitimate path.
+
+
+def test_infer_tree_bootstraps_declared_protein_as_protein():
+    """LESSONS 2026-12-12 (1e16317) fixed `build_ml_tree` and model selection
+    and noted that `bootstrap.py`'s engine calls still omitted `-st`, so A/C/G/T
+    rows declared protein failed in the bootstrap with "File not found LG"
+    (fixed by #160). Real engine, both bootstraps."""
+    tree = inference.build_ml_tree(ACGT_ROWS, "LG", seed=1, moltype="protein")
+    assert set(tree.get_tip_names()) == set(ACGT_ROWS)
+    for method, reps in [("bootstrap", 20), ("ufboot", 1000)]:
+        out = server.infer_tree(
+            fasta=_fasta(ACGT_ROWS),
+            model="LG",
+            sequence_type="protein",
+            support_method=method,
+            replicates=reps,
+        )
+        assert out["alignment"]["moltype"] == "protein"
+        assert out["support"]["replicates"] == reps
+        assert set(parse_newick(out["newick"]).get_tip_names()) == set(ACGT_ROWS)
+
+
+@pytest.mark.parametrize(
+    ("tree", "labels"),
+    [
+        ("(('a,b':0.1,e:0.1):0.1,c:0.1,d:0.1);", "['a,b']"),
+        ("(('x 1':0.1,'x 2':0.1):0.1,c:0.1,d:0.1);", "['x 1', 'x 2']"),
+    ],
+    ids=["quoted-comma", "quoted-space"],
+)
+def test_simulate_refuses_a_tip_label_iqtree_would_split(tree, labels):
+    """IQ-TREE read the quoted tip 'a,b' as two tips, so five sequences came
+    back for a four-tip `true_newick`, and `'x 1'` was a masked IqTreeError
+    (fixed on main). Real engine for the control."""
+    control = server.simulate_alignment("((a_b:0.1,e:0.1):0.1,c:0.1,d:0.1);", length=20)
+    seqs = parse_fasta(control["fasta"])
+    assert sorted(seqs) == sorted(parse_newick(control["true_newick"]).get_tip_names())
+    assert server._load(control["fasta"], "dna") == seqs
+    with pytest.raises(ValueError) as exc:
+        server.simulate_alignment(tree, length=20)
+    assert str(exc.value) == (
+        f"Tip label(s) {labels} cannot be passed to IQ-TREE: its tree reader stops "
+        "at, or splits a label on, whitespace, control characters, non-ASCII "
+        "characters and any of ( ) , : ; [ ]. Rename those tips; letters, digits "
+        "and _ - . / | are kept as written."
+    )
+
+
+def test_map_positions_refuses_a_bool_and_takes_a_numpy_integer():
+    """LESSONS 2026-12-08 (#55) class, "True was a length of 1": map_column
+    checked isinstance(int), so True was position 1 and np.int64(2) was refused
+    as out of 1-4 (fixed on main, #164)."""
+    fasta = ">a\nAC-GT\n>b\nA-CGT\n"
+
+    def call(**query):
+        return server.map_positions(aligned=True, sequence="a", fasta=fasta, **query)
+
+    for key in ("position", "column"):
+        assert call(**{key: np.int64(2)}) == call(**{key: 2})
+    assert call(position=2)["column"] == 2
+    refused = _refusal(lambda: call(position=True))
+    assert str(refused) == (
+        "position must be 1-4: 'a' has 4 residues (gaps not counted); got True."
+    )
+    refused = _refusal(lambda: call(column=True))
+    assert str(refused) == "column must be 1-5 (the alignment has 5 columns); got True."
+
+
+def test_a_trees_path_file_reads_as_the_same_two_trees_given_inline(
+    tmp_path, monkeypatch
+):
+    """LESSONS 2026-11-05 (`_two_trees`) class: the file was split on every ';',
+    so a quoted label holding one was refused with a wrong tree count (fixed on
+    main). The file form must equal the inline form."""
+    monkeypatch.delenv(roots.ENV, raising=False)
+    a, b = "('a;b',c,(d,e));", "(c,'a;b',(d,e));"
+    inline = server.compare_trees(a, b)
+    assert inline["shared_taxa"] == 4 and inline["robinson_foulds"] == 0
+    path = tmp_path / "trees.nwk"
+    path.write_text(f"{a}\n{b}\n", encoding="utf-8")
+    assert server.compare_trees(trees_path=str(path)) == inline
+
+
+@pytest.mark.parametrize(
+    ("which", "what"), [("read_path", "a file"), ("write_new_file", "a new file")]
+)
+def test_a_lone_surrogate_path_is_refused_by_name(which, what, tmp_path, monkeypatch):
+    """95bccfe class: inputs that fail inside the standard library before any
+    errno (a NUL byte, an unknown ~user) are refused by name; a lone surrogate
+    raised the codec's UnicodeEncodeError instead (fixed on main, #158)."""
+    monkeypatch.delenv(roots.ENV, raising=False)
+    fns = {
+        "read_path": lambda p: read_path(p, "fasta_path"),
+        "write_new_file": lambda p: write_new_file(p, "x", "fasta_path"),
+    }
+    good = tmp_path / "ok.fa"
+    assert write_new_file(str(good), ">a\nAC\n", "out_path") == str(good.resolve())
+    assert read_path(str(good), "fasta_path") == ">a\nAC\n"
+    path = f"{tmp_path}/\ud800"
+    exc = _refusal(lambda: fns[which](path), InputFileError)
+    assert type(exc) is InputFileError
+    assert str(exc) == (
+        f"fasta_path contains '\\ud800' at character {path.index(chr(0xD800))}, "
+        f"which cannot be a file name on the server's host; give the path of {what}."
+    )
+    assert sorted(x.name for x in tmp_path.iterdir()) == ["ok.fa"]
+
+
+# ===========================================================================
 # Open bugs: siblings of the fixes above, at inputs those fixes did not reach.
 # Each is a strict xfail that pins today's failure with `raises=`.
 
@@ -948,30 +1060,14 @@ def _iqtree_error():
     return IqTreeError
 
 
-@pytest.mark.parametrize("method", ["bootstrap", "ufboot"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=_iqtree_error(),
-    reason="bootstrap.py's two build_tree calls omit -st, so declared protein "
-    "of A/C/G/T only is read as DNA and LG fails ('File not found LG')",
-)
-def test_infer_tree_bootstraps_declared_protein_as_protein(method):
-    """LESSONS 2026-12-12 (1e16317) fixed `build_ml_tree` and model selection
-    and noted that `bootstrap.py`'s engine calls still omit `-st`. Real engine:
-    the ML step (positive control) succeeds, the bootstrap after it crashes."""
-    tree = inference.build_ml_tree(ACGT_ROWS, "LG", seed=1, moltype="protein")
-    assert set(tree.get_tip_names()) == set(ACGT_ROWS)
-    reps = 20 if method == "bootstrap" else 1000
-    out = server.infer_tree(
-        fasta=_fasta(ACGT_ROWS),
-        model="LG",
-        sequence_type="protein",
-        support_method=method,
-        replicates=reps,
-    )
-    assert out["alignment"]["moltype"] == "protein"
-    assert out["support"]["replicates"] == reps
-    assert set(parse_newick(out["newick"]).get_tip_names()) == set(ACGT_ROWS)
+class BugStillOpen(AssertionError):
+    """Raised only by the assertion that states an open bug, so an xfail with
+    `raises=BugStillOpen` cannot be satisfied by a positive control failing."""
+
+
+def _still_open(condition: bool, why: str) -> None:
+    if not condition:
+        raise BugStillOpen(why)
 
 
 @pytest.mark.xfail(
@@ -993,53 +1089,26 @@ def test_simulate_refuses_or_simulates_a_tree_with_a_one_child_node():
     assert sorted(parse_fasta(out["fasta"])) == ["a", "b", "c", "d"]
 
 
-@pytest.mark.parametrize(
-    "tree",
-    [
-        pytest.param(
-            "(('a,b':0.1,e:0.1):0.1,c:0.1,d:0.1);",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="IQ-TREE reads the quoted tip 'a,b' as two tips: five "
-                "sequences are simulated for a four-tip true_newick",
-            ),
-            id="quoted-comma",
-        ),
-        pytest.param(
-            "(('x 1':0.1,'x 2':0.1):0.1,c:0.1,d:0.1);",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=_iqtree_error(),
-                reason="a quoted tip with a space is an IqTreeError, a masked crash",
-            ),
-            id="quoted-space",
-        ),
-        pytest.param(
-            "((a|b:0.1,e:0.1):0.1,c:0.1,d:0.1);",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AlignmentError,
-                reason="a tip name infer_tree refuses is simulated, so the output "
-                "cannot be fed back in as the docstring promises",
-            ),
-            id="pipe",
-        ),
-        pytest.param("((a_b:0.1,e:0.1):0.1,c:0.1,d:0.1);", id="control"),
-    ],
+@pytest.mark.xfail(
+    strict=True,
+    raises=AlignmentError,
+    reason="simulate_alignment keeps a '|' in a tip label, which infer_tree's "
+    "name check refuses, so the output cannot be fed back in as documented",
 )
-def test_simulated_sequences_are_the_true_trees_tips_and_infer_tree_reads_them(tree):
-    """CHANGELOG 0.5.1 and LESSONS 2026-09-22 class: simulate_alignment's
-    output is to be "fed straight back in", and an output the next tool cannot
-    use is the `ready_for_infer_tree` miss again. simulate_alignment checks the
-    tip count but not the tip names. Real engine."""
+def test_a_simulated_alignment_with_a_pipe_tip_can_be_fed_back_in():
+    """CHANGELOG 0.5.1 and LESSONS 2026-09-22 (`ready_for_infer_tree`) class:
+    simulate_alignment's output is to be "fed straight back in"; main now
+    refuses labels IQ-TREE splits, but keeps `|`, which `validate` refuses.
+    Real engine."""
+    control = server.simulate_alignment("((a_b:0.1,e:0.1):0.1,c:0.1,d:0.1);", length=20)
+    assert server._load(control["fasta"], "dna") == parse_fasta(control["fasta"])
     try:
-        out = server.simulate_alignment(tree, length=20)
+        out = server.simulate_alignment("((a|b:0.1,e:0.1):0.1,c:0.1,d:0.1);", length=20)
     except ValueError:
         return  # refusing a tip name infer_tree cannot take is a correct answer
     seqs = parse_fasta(out["fasta"])
-    assert sorted(seqs) == sorted(parse_newick(out["true_newick"]).get_tip_names())
-    server._load(out["fasta"], "dna")
+    assert sorted(seqs) == ["a|b", "c", "d", "e"]
+    assert server._load(out["fasta"], "dna") == seqs
 
 
 @pytest.mark.parametrize(
@@ -1063,126 +1132,26 @@ def test_a_model_iqtree_rejects_is_refused_as_the_callers_input(model):
         server.simulate_alignment(SMALL_TREE, model=model, length=10)
 
 
-@pytest.mark.parametrize(
-    "query",
-    [
-        pytest.param(
-            {"position": True},
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="positions.py checks isinstance(int), so True is position 1",
-            ),
-            id="position-True",
-        ),
-        pytest.param(
-            {"column": True},
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="positions.py checks isinstance(int), so True is column 1",
-            ),
-            id="column-True",
-        ),
-    ],
-)
-def test_map_positions_refuses_a_bool_position_or_column(query):
-    """LESSONS 2026-12-08 (#55) class: "True was a length of 1". map_column
-    does its own isinstance(int) check instead of `engine.is_integer`."""
-    fasta = ">a\nAC-GT\n>b\nA-CGT\n"
-    assert (
-        server.map_positions(aligned=True, sequence="a", position=1, fasta=fasta)[
-            "column"
-        ]
-        == 1
-    )
-    exc = _refusal(
-        lambda: server.map_positions(aligned=True, sequence="a", fasta=fasta, **query)
-    )
-    assert isinstance(exc, AlignmentError), "True was accepted as 1"
-
-
-@pytest.mark.parametrize("key", ["position", "column"])
 @pytest.mark.xfail(
     strict=True,
-    raises=AlignmentError,
-    reason="positions.py refuses a numpy integer that engine.is_integer accepts, "
-    "with 'must be 1-4 ... got np.int64(2)'",
-)
-def test_map_positions_takes_a_numpy_integer_like_every_count_check(key):
-    """LESSONS 2026-12-08 (#55): count checks accept numpy integers; map_column's
-    message then contradicts itself ("must be 1-4 ... got 2")."""
-    fasta = ">a\nAC-GT\n>b\nA-CGT\n"
-    plain = server.map_positions(aligned=True, sequence="a", fasta=fasta, **{key: 2})
-    numpy = server.map_positions(
-        aligned=True, sequence="a", fasta=fasta, **{key: np.int64(2)}
-    )
-    assert numpy["rows"] == plain["rows"] and numpy["column"] == plain["column"]
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="parsimony_informative and duplicate_groups count T and U as two "
-    "states, but cogent3 reads U as T, so a signal-free alignment passes the "
-    "signal check and infer_tree crashes with 'likelihood not found'",
+    raises=BugStillOpen,
+    reason="parsimony_informative counts T and U as two states, but cogent3 "
+    "reads U as T, so a signal-free alignment passes the signal check and "
+    "infer_tree crashes with 'likelihood not found'",
 )
 def test_t_and_u_are_one_state_in_the_signal_check():
     """CHANGELOG 0.5.0 and LESSONS 2026-09-22 class: the signal check keeps its
     own alphabet (`_INFORMATIVE_STATES`), and it drifted from cogent3's, which
-    `_accepts` mirrors with `coerce_to` (U -> T)."""
+    `_accepts` mirrors with `coerce_to` (U -> T). Only `parsimony_informative`
+    gates `require_phylogenetic_signal`, so only it is asserted here."""
     base = "ACGTACGTAC"
     real = {"a": base + "TT", "b": base + "TT", "c": base + "CC", "d": base + "CC"}
-    assert summarise(real).n_parsimony_informative == 2
+    assert parsimony_informative(real, "dna") == 2
+    assert require_phylogenetic_signal(real, "dna") is None
     mixed = {"a": base + "TT", "b": base + "TT", "c": base + "UU", "d": base + "UU"}
     cogent = to_cogent3(mixed, "dna")
     assert len({str(cogent.get_seq(n)) for n in mixed}) == 1  # one sequence to cogent3
-    assert summarise(mixed).n_parsimony_informative == 0
-    assert summarise(mixed).duplicate_sequences == [["a", "b", "c", "d"]]
-    assert isinstance(
-        _refusal(lambda: require_phylogenetic_signal(mixed)), AlignmentError
-    )
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason="_two_trees splits a trees_path file on every ';', so a quoted label "
-    "holding one is refused with a wrong tree count",
-)
-def test_a_trees_path_file_reads_as_the_same_two_trees_given_inline(
-    tmp_path, monkeypatch
-):
-    """LESSONS 2026-11-05 (`_two_trees`) class: the file form must equal the
-    inline form, which accepts a quoted ';' in a label."""
-    monkeypatch.delenv(roots.ENV, raising=False)
-    a, b = "('a;b',c,(d,e));", "(c,'a;b',(d,e));"
-    inline = server.compare_trees(a, b)
-    assert inline["shared_taxa"] == 4 and inline["robinson_foulds"] == 0
-    path = tmp_path / "trees.nwk"
-    path.write_text(f"{a}\n{b}\n", encoding="utf-8")
-    assert server.compare_trees(trees_path=str(path)) == inline
-
-
-@pytest.mark.parametrize("which", ["read_path", "write_new_file"])
-@pytest.mark.xfail(
-    strict=True,
-    raises=UnicodeEncodeError,
-    reason="a lone surrogate in a path raises the codec's UnicodeEncodeError, "
-    "not an InputFileError naming the argument (Python API only)",
-)
-def test_a_lone_surrogate_path_is_refused_by_name(which, tmp_path, monkeypatch):
-    """95bccfe class: inputs that fail inside the standard library before any
-    errno (a NUL byte, an unknown ~user) are refused by name; a lone surrogate
-    is the third. Not reachable over MCP: its JSON escape is refused there."""
-    monkeypatch.delenv(roots.ENV, raising=False)
-    fns = {
-        "read_path": lambda p: read_path(p, "fasta_path"),
-        "write_new_file": lambda p: write_new_file(p, "x", "fasta_path"),
-    }
-    escaped = _refusal(
-        lambda: read_path(f"{tmp_path}/\udcff", "fasta_path"), InputFileError
-    )
-    assert str(escaped).startswith("fasta_path: no such file: ")
-    exc = _refusal(lambda: fns[which](f"{tmp_path}/\ud800"), InputFileError)
-    assert exc is not None and str(exc).startswith("fasta_path")
+    count = parsimony_informative(mixed, "dna")
+    _still_open(count == 0, f"T/U rows counted {count} informative sites, not 0")
+    exc = _refusal(lambda: require_phylogenetic_signal(mixed, "dna"))
+    assert isinstance(exc, AlignmentError)
