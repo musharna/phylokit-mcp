@@ -943,16 +943,33 @@ def test_a_call_without_a_request_runs_inline_and_beats_still_increase(monkeypat
 # and now guards the fix: exact refusals beside the legitimate path.
 
 
+# A, C, G and T only, and no pair near-identical: `ACGT_ROWS` above has a and b
+# one site apart, so a bootstrap replicate often fits them a branch of a few
+# 1e-6, which IQ-TREE writes differently in its final tree and its candidate
+# set; piqtree compares the two by exact float equality and intermittently
+# raises "likelihood not found" (1 in 8 runs of this test, and #207's CI).
+# Same rows as tests/test_bootstrap_sequence_type.py, which hit this first.
+DIVERGENT_ACGT_ROWS = {
+    "a": "GTTCCACGTGCAAGTCGAATCAATGTACCTAATGTAGGCGAAATAGTAGACCATTTTACA",
+    "b": "ATTCTCCGTGCAAATCAAATCAATGTACGTAATGTAGTCGAAATAGTAGACCATTTTACA",
+    "c": "TTTCCTCAAGCCGTTCAAAACCAGGTCCAGAACGTTGGCCAAACAGAAAACCATTTCACG",
+    "d": "TTTCCTCATGCAGTTCAAAACCATCTCCATAACGTTGGCGTAACAGAAAACCATTACACG",
+    "e": "AATCCTCATGAATATTAGACCCATGTCCGTAATGTAGTCGAAATAGGAAACTATTGTACG",
+    "f": "AATCCTCATGCAAATCAGACCCATATCCGTCATGTAGTCGAAAGAGTAAACTATTGCACG",
+}
+
+
 def test_infer_tree_bootstraps_declared_protein_as_protein():
     """LESSONS 2026-12-12 (1e16317) fixed `build_ml_tree` and model selection
     and noted that `bootstrap.py`'s engine calls still omitted `-st`, so A/C/G/T
     rows declared protein failed in the bootstrap with "File not found LG"
     (fixed by #160). Real engine, both bootstraps."""
-    tree = inference.build_ml_tree(ACGT_ROWS, "LG", seed=1, moltype="protein")
-    assert set(tree.get_tip_names()) == set(ACGT_ROWS)
+    rows = DIVERGENT_ACGT_ROWS
+    tree = inference.build_ml_tree(rows, "LG", seed=1, moltype="protein")
+    assert set(tree.get_tip_names()) == set(rows)
     for method, reps in [("bootstrap", 20), ("ufboot", 1000)]:
         out = server.infer_tree(
-            fasta=_fasta(ACGT_ROWS),
+            fasta=_fasta(rows),
             model="LG",
             sequence_type="protein",
             support_method=method,
@@ -960,7 +977,7 @@ def test_infer_tree_bootstraps_declared_protein_as_protein():
         )
         assert out["alignment"]["moltype"] == "protein"
         assert out["support"]["replicates"] == reps
-        assert set(parse_newick(out["newick"]).get_tip_names()) == set(ACGT_ROWS)
+        assert set(parse_newick(out["newick"]).get_tip_names()) == set(rows)
 
 
 @pytest.mark.parametrize(
