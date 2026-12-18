@@ -12,7 +12,9 @@ a strict xfail also reports as a failure, so the marker goes with the fix.
 Every test puts the legitimate path first, as its positive control.
 
 Source modules were not edited (other open PRs touch every one of them); each
-bug is recorded here for the fix to flip.
+bug is recorded here for the fix to flip. Bugs fixed on main while this file
+was open keep their tests, unmarked, as regression tests; their docstrings
+name the fix.
 """
 
 from __future__ import annotations
@@ -24,7 +26,6 @@ import anyio
 import numpy as np
 import pytest
 from mcp.client import Client
-from piqtree.exceptions import IqTreeError
 
 from phylokit_mcp import server
 from phylokit_mcp.alignment import AlignmentError
@@ -107,11 +108,10 @@ def test_a_second_tree_in_one_newick_argument_is_refused_not_dropped():
         parse_newick(AB_CD + "(a,b")
 
 
-@known_bug(
-    "trees_path is split on every ';', including one inside a quoted label, "
-    "so a valid two-tree file is refused as holding 4 trees"
-)
 def test_trees_path_compares_exactly_as_the_same_two_trees_given_inline(tmp_path):
+    """Found by this audit and fixed on main (#204, 74c3af3): the file was
+    split on every ';', one inside a quoted label included, so a valid
+    two-tree file was refused as holding 4 trees."""
     a, b = "((a,b),('c;x',d));", "((a,'c;x'),(b,d));"
     inline = compare_trees(newick_a=a, newick_b=b)
     assert inline == {
@@ -125,13 +125,7 @@ def test_trees_path_compares_exactly_as_the_same_two_trees_given_inline(tmp_path
 
     quoted = tmp_path / "quoted.nwk"
     quoted.write_text(f"{a}\n{b}\n")
-    try:
-        by_path = compare_trees(trees_path=str(quoted))
-    except ValueError as exc:
-        if "exactly two Newick trees" in str(exc) and "found 4." in str(exc):
-            raise KnownBug(str(exc)) from exc
-        raise
-    assert by_path == inline
+    assert compare_trees(trees_path=str(quoted)) == inline
 
 
 # --- simulate_alignment: the tips it simulates are the tips it reports -----
@@ -142,53 +136,62 @@ def _simulated_rows(newick: str) -> list[str]:
     return [line[1:] for line in fasta.splitlines() if line.startswith(">")]
 
 
+PLAIN_TIPS = "((a:0.1,c_x:0.1):0.1,d:0.1,(e:0.1,f:0.1):0.1);"
+
+
+def _tree_with(label: str) -> str:
+    return f"((a:0.1,{label}:0.1):0.1,d:0.1,(e:0.1,f:0.1):0.1);"
+
+
 @pytest.mark.parametrize(
     ("label", "name"),
     [
-        # Silent: IQ-TREE reads the label as two tips, c and x, and returns a
-        # 6-row alignment for this 5-tip tree; `true_newick` keeps 'c,x'.
-        pytest.param("'c,x'", "c,x", id="comma-splits-the-tip"),
-        # Silent: the row comes back named c_x while `true_newick` says c'x.
-        pytest.param("'c''x'", "c'x", id="quote-renames-the-tip"),
-        # IQ-TREE's parser error, which the server reports as a bare crash.
-        pytest.param("'c x'", "c x", id="space-crashes"),
-        pytest.param("'c:x'", "c:x", id="colon-crashes"),
+        # Was silent: IQ-TREE read the label as two tips, c and x, and returned
+        # a 6-row alignment for this 5-tip tree; `true_newick` kept 'c,x'.
+        pytest.param("'c,x'", "c,x", id="comma-split-the-tip"),
+        # Was IQ-TREE's parser error, which the server reported as a crash.
+        pytest.param("'c x'", "c x", id="space-crashed"),
+        pytest.param("'c:x'", "c:x", id="colon-crashed"),
     ],
 )
-@known_bug(
-    "simulate_alignment passes quoted tip labels holding Newick syntax to "
-    "IQ-TREE unchecked: a tip is split or renamed silently, or IQ-TREE's "
-    "parse error surfaces as a crash"
-)
-def test_a_tip_label_infer_tree_cannot_name_is_refused_by_simulate_alignment(
-    label, name
-):
+def test_a_tip_label_iqtree_cannot_carry_is_refused_by_simulate_alignment(label, name):
+    """Found by this audit and fixed on main (#204, 74c3af3), which now refuses
+    these labels by name before the engine runs."""
     # Positive control: a label infer_tree accepts gives one row per tip, by
     # the tip's own name, in the tree's order.
-    assert _simulated_rows("((a:0.1,c_x:0.1):0.1,d:0.1,(e:0.1,f:0.1):0.1);") == [
-        "a",
-        "c_x",
-        "d",
-        "e",
-        "f",
-    ]
+    assert _simulated_rows(PLAIN_TIPS) == ["a", "c_x", "d", "e", "f"]
 
-    tree = f"((a:0.1,{label}:0.1):0.1,d:0.1,(e:0.1,f:0.1):0.1);"
+    tree = _tree_with(label)
     assert sorted(parse_newick(tree).get_tip_names()) == sorted(
         ["a", name, "d", "e", "f"]
     )
-    # The output is documented as fit to feed straight back to infer_tree,
-    # whose names are letters, digits, `_`, `.` and `-` only; this label cannot
-    # be one of them, so the only consistent answer is a refusal naming it.
+    with pytest.raises(ValueError) as exc:
+        simulate_alignment(tree, length=20, seed=3)
+    assert name in str(exc.value)
+
+
+@known_bug(
+    "simulate_alignment renames the quoted tip c'x to c_x without a word, so "
+    "true_newick names a tip the alignment has no row for (main's #204 left a "
+    "rename that does not collide as an owner decision)"
+)
+def test_a_renamed_tip_label_is_not_reported_under_its_old_name():
+    assert _simulated_rows(PLAIN_TIPS) == ["a", "c_x", "d", "e", "f"]
+
+    tree = _tree_with("'c''x'")
+    assert sorted(parse_newick(tree).get_tip_names()) == ["a", "c'x", "d", "e", "f"]
+    # Either answer is consistent: a refusal naming the label, or rows named
+    # exactly as the tips `true_newick` reports.
     try:
         result = simulate_alignment(tree, length=20, seed=3)
-    except IqTreeError as exc:
-        raise KnownBug(f"IQ-TREE's parse error, a crash to MCP: {exc}") from exc
     except ValueError as exc:
-        assert name in str(exc)
-    else:
-        rows = [ln[1:] for ln in result["fasta"].splitlines() if ln.startswith(">")]
-        raise KnownBug(f"simulated rows {rows} for tips a, {name!r}, d, e, f")
+        assert "c'x" in str(exc)
+        return
+    rows = [ln[1:] for ln in result["fasta"].splitlines() if ln.startswith(">")]
+    tips = parse_newick(result["true_newick"]).get_tip_names()
+    if "c_x" in rows and "c'x" in tips:
+        raise KnownBug(f"rows {rows} for true_newick tips {tips}")
+    assert sorted(rows) == sorted(tips)
 
 
 def _three_repeats(seed: int) -> list[dict]:
@@ -273,34 +276,21 @@ COLUMN_2 = {
 }
 
 
-@known_bug(
-    "map_column checks position and column with isinstance(int), so True is "
-    "read as residue or column 1 where engine.is_integer refuses bool"
-)
 def test_map_column_refuses_a_boolean_position_or_column():
+    """Found by this audit and fixed on main (#204, e9a8bcb): an
+    isinstance(int) check read True as residue or column 1."""
     assert map_column(A, "a", 2, None) == COLUMN_2
-    for sequence, position, column in (("a", True, None), (None, None, True)):
-        try:
-            out = map_column(A, sequence, position, column)
-        except AlignmentError as exc:
-            assert "got True" in str(exc)
-        else:
-            raise KnownBug(f"True read as column {out['column']}: {out['query']}")
+    with pytest.raises(AlignmentError, match="got True"):
+        map_column(A, "a", True, None)
+    with pytest.raises(AlignmentError, match="got True"):
+        map_column(A, None, None, True)
 
 
-@known_bug(
-    "map_column refuses a numpy integer position with 'must be 1-4 ... got "
-    "np.int64(2)', a refusal that contradicts itself"
-)
 def test_map_column_takes_a_numpy_integer_as_the_count_it_is():
+    """Found by this audit and fixed on main (#204, e9a8bcb): np.int64(2) was
+    refused with "position must be 1-4 ... got np.int64(2)"."""
     assert map_column(A, "a", 2, None) == COLUMN_2
-    try:
-        out = map_column(A, "a", np.int64(2), None)
-    except AlignmentError as exc:
-        if str(exc).endswith("got np.int64(2)."):
-            raise KnownBug(str(exc)) from exc
-        raise
-    assert out == COLUMN_2
+    assert map_column(A, "a", np.int64(2), None) == COLUMN_2
 
 
 # --- roots: a policy set with the wrong type -------------------------------
@@ -344,17 +334,26 @@ def test_set_roots_given_one_path_as_a_string_does_not_open_every_path(
 
 @pytest.mark.parametrize("with_roots", [False, True], ids=["no-roots", "roots"])
 @pytest.mark.parametrize(
-    "bad_text",
-    [b">a\nACGT\n", ">a\nAC\udc80GT\n"],
-    ids=["bytes", "unencodable"],
-)
-@known_bug(
-    "write_new_file creates the file before writing, and a write that raises "
-    "leaves it empty, so the retry is refused as 'already exists'"
+    ("bad_text", "refusal"),
+    [
+        # A str with no UTF-8 form: the caller's data, refused by name.
+        pytest.param(
+            ">a\nAC\udc80GT\n",
+            (InputFileError,),
+            id="unencodable",
+        ),
+        # bytes where str is declared: the calling code's bug, not a tool
+        # input, so Python's own type error is the right answer. It must
+        # still come before any file is made.
+        pytest.param(b">a\nACGT\n", (AttributeError, TypeError), id="bytes"),
+    ],
 )
 def test_a_failed_write_leaves_no_file_and_the_retry_succeeds(
-    tmp_path, no_roots, bad_text, with_roots
+    tmp_path, no_roots, bad_text, refusal, with_roots
 ):
+    """Found by this audit and fixed on main (#204, ea1a60e): the file was
+    created, then the write raised, leaving it empty, and the corrected retry
+    was refused as "already exists". The text is now encoded first."""
     if with_roots:
         set_roots([str(tmp_path)])
     good = tmp_path / "good.fa"
@@ -362,16 +361,13 @@ def test_a_failed_write_leaves_no_file_and_the_retry_succeeds(
     assert good.read_text() == ">a\nACGT\n"
 
     target = tmp_path / "out.fa"
-    try:
+    with pytest.raises(refusal) as exc:
         write_new_file(str(target), bad_text, "out_path")
-    except InputFileError as exc:
-        assert "out_path" in str(exc)
-    except (TypeError, UnicodeEncodeError) as exc:
-        if target.exists() and target.stat().st_size == 0:
-            raise KnownBug(f"bare {type(exc).__name__}, empty file left") from exc
-        raise
-    else:
-        pytest.fail(f"write_new_file accepted {bad_text!r}")
+    if exc.type is InputFileError:
+        assert str(exc.value) == (
+            "out_path: the text to write has no UTF-8 form (surrogates not "
+            "allowed at character 5); nothing was written."
+        )
     assert not target.exists()
     assert write_new_file(str(target), ">a\nACGT\n", "out_path") == os.path.realpath(
         target
