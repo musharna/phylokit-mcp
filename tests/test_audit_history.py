@@ -1077,16 +1077,6 @@ def _iqtree_error():
     return IqTreeError
 
 
-class BugStillOpen(AssertionError):
-    """Raised only by the assertion that states an open bug, so an xfail with
-    `raises=BugStillOpen` cannot be satisfied by a positive control failing."""
-
-
-def _still_open(condition: bool, why: str) -> None:
-    if not condition:
-        raise BugStillOpen(why)
-
-
 @pytest.mark.xfail(
     strict=True,
     raises=_iqtree_error(),
@@ -1149,18 +1139,12 @@ def test_a_model_iqtree_rejects_is_refused_as_the_callers_input(model):
         server.simulate_alignment(SMALL_TREE, model=model, length=10)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=BugStillOpen,
-    reason="parsimony_informative counts T and U as two states, but cogent3 "
-    "reads U as T, so a signal-free alignment passes the signal check and "
-    "infer_tree crashes with 'likelihood not found'",
-)
 def test_t_and_u_are_one_state_in_the_signal_check():
     """CHANGELOG 0.5.0 and LESSONS 2026-09-22 class: the signal check keeps its
     own alphabet (`_INFORMATIVE_STATES`), and it drifted from cogent3's, which
     `_accepts` mirrors with `coerce_to` (U -> T). Only `parsimony_informative`
-    gates `require_phylogenetic_signal`, so only it is asserted here."""
+    gates `require_phylogenetic_signal`, so only it is asserted here. A strict
+    xfail until #159 read rows through cogent3's coercion."""
     base = "ACGTACGTAC"
     real = {"a": base + "TT", "b": base + "TT", "c": base + "CC", "d": base + "CC"}
     assert parsimony_informative(real, "dna") == 2
@@ -1169,6 +1153,6 @@ def test_t_and_u_are_one_state_in_the_signal_check():
     cogent = to_cogent3(mixed, "dna")
     assert len({str(cogent.get_seq(n)) for n in mixed}) == 1  # one sequence to cogent3
     count = parsimony_informative(mixed, "dna")
-    _still_open(count == 0, f"T/U rows counted {count} informative sites, not 0")
+    assert count == 0, f"T/U rows counted {count} informative sites, not 0"
     exc = _refusal(lambda: require_phylogenetic_signal(mixed, "dna"))
     assert isinstance(exc, AlignmentError)

@@ -37,7 +37,6 @@ from types import SimpleNamespace as NS
 
 import pytest
 from cogent3 import make_tree
-from piqtree.exceptions import ParseIqTreeError
 
 from phylokit_mcp import bootstrap, inference
 from phylokit_mcp.alignment import (
@@ -377,11 +376,9 @@ S40 = "ACGTTGCATTAGCTAGCTTAGGCTATCGATCGTTAGCATG"
 T_AND_U = {"a": S40, "b": S40, "c": S40.replace("T", "U"), "d": S40.replace("T", "U")}
 
 
-@known_bug(
-    "parsimony_informative counts T and U as two states, so an "
-    "alignment of identical sequences reports 13 informative sites"
-)
 def test_parsimony_informative_counts_t_and_u_as_one_state():
+    """A strict xfail until #159: T and U were counted as two states, so this
+    alignment of identical sequences reported 13 informative sites."""
     # Positive controls: two real states, twice each, in every column; case
     # folded; and cogent3 holding the T/U rows as one sequence.
     assert parsimony_informative({"a": "TA", "b": "TA", "c": "AT", "d": "AT"}) == 2
@@ -389,37 +386,29 @@ def test_parsimony_informative_counts_t_and_u_as_one_state():
     held = to_cogent3(T_AND_U)
     assert {str(held.get_seq(n)) for n in held.names} == {S40}
 
-    # The bug: T,T,U,U is one state four times, counted as two states twice.
+    # T,T,U,U is one state four times, not two states twice.
     counted = (
         parsimony_informative(T_AND_U),
         summarise(T_AND_U).n_parsimony_informative,
     )
-    bug_unless(counted == (0, 0), f"counted {counted}")
+    assert counted == (0, 0), f"counted {counted}"
 
 
-@known_bug(
-    "duplicate_groups compares spellings, so a DNA row and its RNA "
-    "spelling are not reported as duplicate sequences"
-)
 def test_duplicate_groups_reads_u_as_t():
+    """A strict xfail until #159: duplicate_groups compared spellings, so a
+    DNA row and its RNA spelling were not reported as duplicates."""
     # Positive control: case is folded already.
     assert duplicate_groups({"a": "ACGT", "b": "acgt", "c": "ACGA"}) == [["a", "b"]]
-    # The bug: two groups where cogent3 (and the engine) holds one.
+    # One group, as cogent3 (and the engine) holds it.
     groups = duplicate_groups(T_AND_U)
-    bug_unless(groups == [["a", "b", "c", "d"]], f"groups {groups}")
+    assert groups == [["a", "b", "c", "d"]], f"groups {groups}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ParseIqTreeError,
-    reason="infer_tree on a DNA/RNA-spelled alignment of identical sequences "
-    "passes the signal check and crashes in IQ-TREE ('likelihood not found')",
-)
 def test_infer_tree_refuses_identical_sequences_spelled_with_t_and_u():
     """The real engine. The no-signal refusal exists so that a signal-free
     alignment never reaches IQ-TREE, which can only fail on it with a
-    parsing error that reads as a server crash. `raises=ParseIqTreeError`:
-    a failing control raises pytest's own failure, which it does not match."""
+    parsing error that reads as a server crash. A strict xfail on
+    ParseIqTreeError until #159 counted U as T."""
     fasta_t = "".join(f">{n}\n{S40}\n" for n in "abcd")
     # Positive control: spelled with T throughout, the same data is refused
     # with the reason, before the engine is called.
