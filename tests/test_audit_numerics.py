@@ -5,23 +5,34 @@ support, 2.0 AIC units, 0.5 gaps, 0.7 resolved) or printed beside one. The
 tests here pin each comparison to exact values on both sides of its line, and
 check that what is PRINTED agrees with what was DECIDED.
 
-Tests marked `xfail(strict=True)` reproduce a bug found by this audit and fail
-today for the reason named in the mark (each pins `raises=` to that reason, so
-a test failing for any other reason is reported as a failure, not an xfail).
-They are listed in the pull request that added this file, with the line, the
-input and what the caller sees. The source is left unchanged on purpose: the
-fixes belong in the pull requests that own those modules.
+Known bugs. A test marked `xfail(strict=True, raises=BugReproduced)`
+reproduces a bug found by this audit; the bugs are listed in the pull request
+that added this file, with the line, the input and what the caller sees. The
+source is left unchanged on purpose: the fixes belong to the pull requests
+that own those modules. `BugReproduced` is raised by `bug_unless`, and ONLY
+there, at the one check that pins the bug. Each such test also holds its
+positive controls as plain `assert`s; a control that breaks raises
+AssertionError, which `raises=BugReproduced` does not match, so it is reported
+as a failure and never absorbed as the expected xfail. (An earlier version
+marked these `raises=AssertionError`, which matched the controls as well.)
+`test_a_broken_control_in_a_known_bug_test_is_a_failure` runs pytest on that
+mechanism to show it. When a bug is fixed its test XPASSes, which strict mode
+reports as a failure, so the fix has to remove the mark.
 
-Engine use: two tests drive the real IQ-TREE through piqtree, where the bug is
-in what the engine is handed or what is made of its scores. The rest replace
-the engine with a script (`_ScriptedEngine`, or a fixed `model_finder_stats`)
-so every count, and so every rounding, is known in advance.
+Engine use: one test drives the real IQ-TREE through piqtree, where the bug is
+in what the engine is handed. The rest replace the engine with a script
+(`_ScriptedEngine`, or a fixed `model_finder_stats`) so every count, and so
+every rounding, is known in advance.
 """
 
 from __future__ import annotations
 
 import math
 import re
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
 from types import SimpleNamespace as NS
 
 import pytest
@@ -35,6 +46,7 @@ from phylokit_mcp.alignment import (
     parsimony_informative,
     require_phylogenetic_signal,
     summarise,
+    to_cogent3,
 )
 from phylokit_mcp.bootstrap import (
     UFBOOT,
@@ -51,20 +63,90 @@ from phylokit_mcp.diagnostics import (
     model_choice_is_close,
     poorly_resolved,
 )
-from phylokit_mcp.inference import _information_criteria, rank_models, select_model
+from phylokit_mcp.inference import _information_criteria, select_model
 from phylokit_mcp.positions import map_column
 from phylokit_mcp.server import _annotate, infer_tree
 
 from .test_bootstrap_counts import _ScriptedEngine
 
+
+class BugReproduced(Exception):
+    """A known bug is still present. Raised by `bug_unless` and nothing else.
+
+    Deliberately not an AssertionError: an xfail mark that names it cannot
+    match a positive control's failing `assert`.
+    """
+
+
+def bug_unless(correct: bool, what: str) -> None:
+    """The one check in a known-bug test that the bug makes fail."""
+    if not correct:
+        raise BugReproduced(what)
+
+
+def known_bug(reason: str) -> pytest.MarkDecorator:
+    return pytest.mark.xfail(strict=True, raises=BugReproduced, reason=reason)
+
+
+def test_a_broken_control_in_a_known_bug_test_is_a_failure(tmp_path: Path):
+    """The mechanism above, run through pytest itself.
+
+    Three tests under `known_bug`: the bug still reproducing is an xfail; a
+    positive control failing first is a FAILURE, not an xfail (the case
+    `raises=AssertionError` absorbed); and the bug fixed is a strict XPASS,
+    also a failure.
+    """
+    probe = tmp_path / "test_probe.py"
+    probe.write_text(
+        textwrap.dedent(
+            """
+            from tests.test_audit_numerics import bug_unless, known_bug
+
+            @known_bug("still present")
+            def test_bug_present():
+                assert 1 + 1 == 2
+                bug_unless(False, "still wrong")
+
+            @known_bug("still present")
+            def test_control_broken():
+                assert 1 + 1 == 3
+                bug_unless(False, "still wrong")
+
+            @known_bug("still present")
+            def test_bug_fixed():
+                assert 1 + 1 == 2
+                bug_unless(True, "now right")
+            """
+        )
+    )
+    repo = Path(__file__).resolve().parent.parent
+    done = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-rA", str(probe)],
+        capture_output=True,
+        text=True,
+        cwd=repo,
+        check=False,
+        timeout=300,
+    )
+    out = done.stdout
+    assert done.returncode == 1, out
+    assert re.search(
+        r"^XFAIL .*::test_bug_present - still present$", out, re.MULTILINE
+    ), out
+    assert re.search(r"^FAILED .*::test_control_broken\b", out, re.MULTILINE), out
+    assert re.search(r"^FAILED .*::test_bug_fixed\b", out, re.MULTILINE), out
+    assert "2 failed, 1 xfailed" in out, out
+
+
 # --------------------------------------------------------------------------
-# Information criteria: the formulas, and AICc where it is undefined
+# Information criteria: the formulas
 # --------------------------------------------------------------------------
 
 
 def test_information_criteria_are_the_textbook_formulas_exactly():
     """AIC = 2k - 2lnL; BIC = k ln n - 2lnL; AICc = AIC + 2k(k+1)/(n-k-1),
-    defined only while n - k - 1 > 0."""
+    defined only while n - k - 1 > 0. (How an undefined AICc is RANKED is
+    `tests/test_aicc_undefined.py`'s.)"""
     aic, aicc, bic = _information_criteria(-100.0, 5, 300)
     assert aic == 210.0
     assert aicc == 210.0 + 60 / 294
@@ -79,82 +161,6 @@ def test_information_criteria_are_the_textbook_formulas_exactly():
     # n = k + 1: the denominator is 0, and AICc is declined, not infinite.
     aic, aicc, _ = _information_criteria(-100.0, 5, 6)
     assert (aic, aicc) == (210.0, None)
-
-
-# Two models on a 16-site alignment. BIG has 15 free parameters, so its AICc
-# is undefined (16 - 15 - 1 = 0): the correction term 2k(k+1)/(n-k-1) grows
-# without bound as k approaches n - 1. SMALL has 14, and a finite AICc of
-# 232 + 2*14*15/1 = 652.
-OVERFIT = {
-    "BIG": NS(lnL=-100.0, nfp=15),  # AIC 230
-    "SMALL": NS(lnL=-102.0, nfp=14),  # AIC 232
-}
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="rank_models ranks a model whose AICc is undefined by its AIC under "
-    "criterion AICc, so the most over-parameterised model wins",
-)
-def test_aicc_ranking_does_not_score_an_undefined_aicc_as_its_aic():
-    # Positive control: by AIC, BIG wins by exactly 2.0.
-    by_aic = rank_models(OVERFIT, 16, "AIC")
-    assert [(m.name, m.aic, m.delta) for m in by_aic] == [
-        ("BIG", 230.0, 0.0),
-        ("SMALL", 232.0, 2.0),
-    ]
-    # Positive control: where both AICc are defined, AICc ranks by AICc.
-    by_aicc_long = rank_models(OVERFIT, 1000, "AICc")
-    assert [m.name for m in by_aicc_long] == ["BIG", "SMALL"]
-    assert by_aicc_long[0].aicc == 230.0 + 2 * 15 * 16 / 984
-
-    # The bug: at 16 sites BIG's AICc is None, and the ranking key falls back
-    # to its AIC (230), which beats SMALL's real AICc (652) by 422 units. An
-    # undefined AICc is the limit of a correction that grows without bound, so
-    # it must not rank ahead of a model whose AICc exists.
-    by_aicc = rank_models(OVERFIT, 16, "AICc")
-    assert by_aicc[0].aicc is None or by_aicc[1].aicc is not None
-    assert by_aicc[0].name == "SMALL", [(m.name, m.aicc, m.delta) for m in by_aicc]
-
-
-# Ten sites, four taxa: JC has 5 free parameters (the branch lengths) and a
-# defined AICc; HKY+F (9) and GTR+F+G4 (14) do not (10 - 9 - 1 = 0).
-TEN_SITES = {
-    "a": "ACGTACGTAC",
-    "b": "ACGTACGTTC",
-    "c": "ACGAACCTTC",
-    "d": "TCGAACCTTG",
-}
-
-
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="select_substitution_model under AICc names a best model whose AICc "
-    "is undefined (real ModelFinder, 10 sites)",
-)
-def test_real_modelfinder_aicc_winner_has_an_aicc():
-    """The real engine: ModelFinder's scores on a 10-site alignment."""
-    models = ["JC", "HKY+F", "GTR+F+G4"]
-    by_aic = select_model(TEN_SITES, criterion="AIC", models=models)
-    rows = {r["model"]: r for r in by_aic["ranking"]}
-    # Positive control: JC wins by AIC (75.2 against 79.4 and 81.8, far
-    # outside the engine's trailing-digit drift), and its AICc is its AIC
-    # plus 2*5*6/(10-5-1) = 15.
-    assert by_aic["best_model"] == "JC"
-    assert rows["JC"]["n_free_parameters"] == 5
-    assert rows["JC"]["aicc"] == pytest.approx(rows["JC"]["aic"] + 15.0, abs=2e-3)
-    assert rows["HKY+F"]["aicc"] is None
-    assert rows["GTR+F+G4"]["aicc"] is None
-
-    # The bug: under AICc the caller is told HKY+F is best, a model for which
-    # AICc does not exist, ranked ahead of JC by HKY+F's AIC; and the
-    # criteria_disagree advisory then reports a disagreement that is an
-    # artefact of that fallback.
-    by_aicc = select_model(TEN_SITES, criterion="AICc", models=models)
-    best = {r["model"]: r for r in by_aicc["ranking"]}[by_aicc["best_model"]]
-    assert best["aicc"] is not None, by_aicc["ranking"]
 
 
 # --------------------------------------------------------------------------
@@ -173,19 +179,16 @@ NESTED = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="a model exactly 2.0 AIC units behind is left out of "
-    "indistinguishable_from_best: the delta accumulates to 2.0000000000002",
+@known_bug(
+    "a model exactly 2.0 AIC units behind is left out of "
+    "indistinguishable_from_best: the delta accumulates to 2.0000000000002"
 )
 def test_a_delta_of_exactly_two_is_indistinguishable(monkeypatch):
     monkeypatch.setattr(inference, "model_finder_stats", lambda aln, seed: NESTED)
-    seqs = {t: "ACGTACGTAC" for t in "abcd"}
-    out = select_model(seqs, criterion="AIC", top_n=4)
+    out = select_model({t: "ACGTACGTAC" for t in "abcd"}, criterion="AIC", top_n=4)
 
     # Positive controls: the ranking the caller reads, and the clear cases on
-    # either side of the line.
+    # either side of the line, in the list and in its advisory.
     assert [(r["model"], r["delta"]) for r in out["ranking"]] == [
         ("JC", 0.0),
         ("K2P", 1.0),
@@ -194,12 +197,13 @@ def test_a_delta_of_exactly_two_is_indistinguishable(monkeypatch):
     ]
     assert "K2P" in out["indistinguishable_from_best"]
     assert "JC+G4" not in out["indistinguishable_from_best"]
+    assert "K2P" in model_choice_is_close(out)["models"]
 
     # The bug: the reply prints JC+I's delta as 2.0, the documented line is
     # "within 2.0", and the model is not listed, so model_choice_is_close
     # names one tie where there are two.
-    assert out["indistinguishable_from_best"] == ["K2P", "JC+I"]
-    assert model_choice_is_close(out)["models"] == ["K2P", "JC+I"]
+    ties = out["indistinguishable_from_best"]
+    bug_unless(ties == ["K2P", "JC+I"], f"ties are {ties}")
 
 
 # --------------------------------------------------------------------------
@@ -248,11 +252,9 @@ def _labels(newick: str) -> list[str]:
     return re.findall(r"\)([^:,();]+):", newick)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="newick_with_support prints support 0.699 as '0.70', the supported "
-    "line, for a clade every other output calls unsupported",
+@known_bug(
+    "newick_with_support prints support 0.699 as '0.70', the supported "
+    "line, for a clade every other output calls unsupported"
 )
 def test_newick_label_never_rounds_an_unsupported_clade_up_to_the_line(
     monkeypatch,
@@ -271,10 +273,10 @@ def test_newick_label_never_rounds_an_unsupported_clade_up_to_the_line(
     newick = _annotate(make_tree(ML5), by_clade, set("ABCDE"))
     whole, cd = _labels(newick)
     assert whole == "1.00"
-    # The same clade is below the line in `support.clades` (0.699), counted
-    # unsupported, and collapsed in `newick_supported`. Its label must not
-    # read as the line itself.
-    assert float(cd) < WEAK_SUPPORT, newick
+    # The bug: the same clade is below the line in `support.clades` (0.699),
+    # counted unsupported, and collapsed in `newick_supported`, but its label
+    # reads as the line itself.
+    bug_unless(float(cd) < WEAK_SUPPORT, newick)
 
 
 def test_ufboot_labels_are_read_on_the_same_scale_as_the_line():
@@ -308,11 +310,9 @@ def _resolved(n_supported: int, n_clades: int) -> BootstrapResult:
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="poorly_resolved prints 16/23 (0.696) as 'Only 70% of clades clear "
-    "0.70 support', rounding up to the line it says was missed",
+@known_bug(
+    "poorly_resolved prints 16/23 (0.696) as 'Only 70% of clades clear "
+    "0.70 support', rounding up to the line it says was missed"
 )
 def test_poorly_resolved_never_prints_the_line_it_fired_below():
     # Positive controls: 17 of 23 (0.739) clears 0.7, and 11 of 22 prints 50%.
@@ -332,36 +332,38 @@ def test_poorly_resolved_never_prints_the_line_it_fired_below():
     warning = poorly_resolved(_resolved(16, 23))
     assert warning is not None
     assert warning["fraction_resolved"] == 0.696
-    shown = float(re.match(r"Only (\d+(?:\.\d+)?)%", warning["message"]).group(1))
-    assert shown < 70, warning["message"]
+    shown = re.match(r"Only (\d+(?:\.\d+)?)%", warning["message"])
+    assert shown is not None, warning["message"]
+    # The bug: the message prints the share as 70%, the line it fell below.
+    bug_unless(float(shown.group(1)) < 70, warning["message"])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="summarise rounds fraction_gaps to 4 places before gappy_alignment "
-    "compares it with 0.5, so 49.996% gaps fires the >=50% advisory",
+def _gap_rows(gaps_per_row: int) -> dict[str, str]:
+    """Four rows of 25,000 sites, `gaps_per_row` of each a gap."""
+    return {
+        t: base * (25_000 - gaps_per_row) + "-" * gaps_per_row
+        for t, base in zip("abcd", "ACGT")
+    }
+
+
+@known_bug(
+    "summarise rounds fraction_gaps to 4 places before gappy_alignment "
+    "compares it with 0.5, so 49.996% gaps fires the >=50% advisory"
 )
 def test_gappy_threshold_is_compared_before_rounding():
-    def rows(gaps_per_row: int) -> dict[str, str]:
-        return {
-            t: base * (25_000 - gaps_per_row) + "-" * gaps_per_row
-            for t, base in zip("abcd", "ACGT")
-        }
-
-    # Positive controls: exactly half gaps fires, at 0.5.
-    half = summarise(rows(12_500))
+    # Positive controls: exactly half gaps fires, at 0.5; 49,992 of 100,000
+    # (0.49992) rounds to 0.4999 and does not fire.
+    half = summarise(_gap_rows(12_500))
     assert half.fraction_gaps == 0.5
     assert gappy_alignment(half)["fraction_gaps"] == 0.5
-    # 49,992 of 100,000 (0.49992) rounds to 0.4999 and does not fire.
-    assert gappy_alignment(summarise(rows(12_498))) is None
+    assert gappy_alignment(summarise(_gap_rows(12_498))) is None
 
     # The bug: 49,996 of 100,000 is 0.49996, below the line, but it is
     # rounded to 0.5 first and then compared, so the advisory fires and tells
     # the caller "50% of the alignment is gaps".
-    stats = summarise(rows(12_499))
     assert 4 * 12_499 / 100_000 < 0.5
-    assert gappy_alignment(stats) is None, stats.fraction_gaps
+    stats = summarise(_gap_rows(12_499))
+    bug_unless(gappy_alignment(stats) is None, f"fired at {stats.fraction_gaps}")
 
 
 # --------------------------------------------------------------------------
@@ -375,37 +377,36 @@ S40 = "ACGTTGCATTAGCTAGCTTAGGCTATCGATCGTTAGCATG"
 T_AND_U = {"a": S40, "b": S40, "c": S40.replace("T", "U"), "d": S40.replace("T", "U")}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="parsimony_informative counts T and U as two states, so an "
-    "alignment of identical sequences reports 13 informative sites",
+@known_bug(
+    "parsimony_informative counts T and U as two states, so an "
+    "alignment of identical sequences reports 13 informative sites"
 )
 def test_parsimony_informative_counts_t_and_u_as_one_state():
-    # Positive control: two real states, twice each, in every column.
+    # Positive controls: two real states, twice each, in every column; case
+    # folded; and cogent3 holding the T/U rows as one sequence.
     assert parsimony_informative({"a": "TA", "b": "TA", "c": "AT", "d": "AT"}) == 2
     assert parsimony_informative({"a": "T", "b": "t", "c": "T", "d": "T"}) == 0
-
-    # The bug: T,T,U,U is one state four times, as cogent3 itself holds it.
-    from phylokit_mcp.alignment import to_cogent3
-
     held = to_cogent3(T_AND_U)
     assert {str(held.get_seq(n)) for n in held.names} == {S40}
-    assert parsimony_informative(T_AND_U) == 0
-    assert summarise(T_AND_U).n_parsimony_informative == 0
+
+    # The bug: T,T,U,U is one state four times, counted as two states twice.
+    counted = (
+        parsimony_informative(T_AND_U),
+        summarise(T_AND_U).n_parsimony_informative,
+    )
+    bug_unless(counted == (0, 0), f"counted {counted}")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="duplicate_groups compares spellings, so a DNA row and its RNA "
-    "spelling are not reported as duplicate sequences",
+@known_bug(
+    "duplicate_groups compares spellings, so a DNA row and its RNA "
+    "spelling are not reported as duplicate sequences"
 )
 def test_duplicate_groups_reads_u_as_t():
     # Positive control: case is folded already.
     assert duplicate_groups({"a": "ACGT", "b": "acgt", "c": "ACGA"}) == [["a", "b"]]
     # The bug: two groups where cogent3 (and the engine) holds one.
-    assert duplicate_groups(T_AND_U) == [["a", "b", "c", "d"]]
+    groups = duplicate_groups(T_AND_U)
+    bug_unless(groups == [["a", "b", "c", "d"]], f"groups {groups}")
 
 
 @pytest.mark.xfail(
@@ -417,7 +418,8 @@ def test_duplicate_groups_reads_u_as_t():
 def test_infer_tree_refuses_identical_sequences_spelled_with_t_and_u():
     """The real engine. The no-signal refusal exists so that a signal-free
     alignment never reaches IQ-TREE, which can only fail on it with a
-    parsing error that reads as a server crash."""
+    parsing error that reads as a server crash. `raises=ParseIqTreeError`:
+    a failing control raises pytest's own failure, which it does not match."""
     fasta_t = "".join(f">{n}\n{S40}\n" for n in "abcd")
     # Positive control: spelled with T throughout, the same data is refused
     # with the reason, before the engine is called.
