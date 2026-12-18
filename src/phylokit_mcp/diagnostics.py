@@ -95,11 +95,15 @@ def thin_information(
     per_taxon = stats.n_parsimony_informative / max(1, stats.n_taxa)
     if per_taxon >= THIN_INFORMATION:
         return None
-    if result is not None and (result.min_support or 0.0) >= result.supported_at:
+    if result is not None and (
+        result.min_support is None or result.min_support >= result.supported_at
+    ):
         # Every clade cleared the line, so the information was evidently
         # sufficient. Keyed on the weakest clade rather than on the RESOLVED
         # FRACTION deliberately: what this advisory explains is an unsupported
-        # clade, and a tree can be 75% resolved while still having one.
+        # clade, and a tree can be 75% resolved while still having one. A
+        # result with no clade (min_support None) has none to explain either;
+        # reading None as 0.0 support made the tail claim one.
         return None
     tail = (
         "At least one clade is unsupported, and this is the likely reason: too "
