@@ -408,15 +408,6 @@ def test_declared_protein_of_dna_letters_is_bootstrapped_as_protein(method):
     assert out["alignment"]["moltype"] == "protein"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=BUG,
-    reason=(
-        "alignment.py:24,226 count DNA U and T as two states, though cogent3 "
-        "and IQ-TREE read U as T: a signal-free alignment passes the no-signal "
-        "check (fixed by open PR #159)"
-    ),
-)
 def test_dna_u_and_t_are_one_state_in_the_signal_count():
     # Positive control: two real states, each in two taxa, at two sites.
     real = {"a": "TTAC", "b": "TTAC", "c": "GGAC", "d": "GGAC"}

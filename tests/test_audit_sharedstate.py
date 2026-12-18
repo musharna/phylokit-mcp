@@ -485,13 +485,6 @@ def test_a_result_shares_no_mutable_object_with_module_state_or_the_next_call():
 # --- alignment._accepts: a cache keyed on what callers send ----------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "alignment._accepts (functools.cache, no maxsize) keeps one entry per "
-        "distinct character any caller ever sent, for the life of the process"
-    ),
-)
 def test_rejected_characters_do_not_pile_up_in_a_process_wide_cache():
     """`_accepts` is `functools.cache`d on (moltype, character). The accepted
     alphabet is a few dozen characters, but every REJECTED character a client
