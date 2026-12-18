@@ -1169,16 +1169,11 @@ def test_readme_links_point_at_files_and_headings_that_exist():
     assert (ROOT / "docs" / "../.mcp.json").resolve().is_file()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason="parsimony_informative/duplicate_groups treat DNA 'U' and 'T' as different "
-    "states, so identical sequences pass the no-signal refusal and get a tree",
-)
 def test_signal_refusal_holds_for_rna_spelled_sequences():
     """require_phylogenetic_signal's docstring: an alignment that cannot support
     any tree is refused, naming identical sequences. cogent3 reads DNA 'U' as
-    'T' (alignment._accepts), so ACGU and ACGT are the same sequence."""
+    'T' (alignment._accepts), so ACGU and ACGT are the same sequence (they were
+    counted as two states before #159; this test was its strict xfail)."""
     all_t = {"a": "AAAATTTT", "b": "AAAATTTT", "c": "AAAATTTT", "d": "AAAATTTT"}
     with pytest.raises(AlignmentError) as same:
         infer_tree(fasta=_fasta(all_t), model="JC", replicates=20)
@@ -1193,11 +1188,10 @@ def test_signal_refusal_holds_for_rna_spelled_sequences():
     )
     mixed = {"a": "AAAATTTT", "b": "AAAATTTT", "c": "AAAAUUUU", "d": "AAAAUUUU"}
     stats = server.summarise(mixed)
-    known_bug(
-        (stats.n_parsimony_informative, stats.duplicate_sequences)
-        == (0, [["a", "b", "c", "d"]]),
-        "U and T are counted as different DNA states",
-    )
+    assert (stats.n_parsimony_informative, stats.duplicate_sequences) == (
+        0,
+        [["a", "b", "c", "d"]],
+    ), "U and T are counted as different DNA states"
     with pytest.raises(AlignmentError) as refused:
         infer_tree(fasta=_fasta(mixed), model="JC", replicates=20)
     assert str(refused.value).startswith(
