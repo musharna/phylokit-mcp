@@ -28,11 +28,6 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   the engine receives. `alignment.duplicate_groups` takes an optional
   `moltype` (default `"dna"`).
 
-- **FASTA text passed inline that starts with a UTF-8 byte order mark is
-  read.** `parse_fasta` drops a leading mark, so `fasta=` text pasted from
-  a file saved with one is no longer refused as "does not look like FASTA".
-  (Files read by path were fixed separately, in the path reader.)
-
 - **Smaller fixes in `alignment.py`.**
   - `summarise({})` and `parsimony_informative({})` no longer leak
     `StopIteration` and `IndexError`; they return zeros.

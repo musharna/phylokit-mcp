@@ -131,9 +131,7 @@ def parse_fasta(text: str) -> dict[str, str]:
     seqs: dict[str, str] = {}
     name: str | None = None
     chunks: list[str] = []
-    # A UTF-8 byte order mark, as Windows editors write one, decodes to U+FEFF
-    # in front of the first '>'. It is an encoding artefact, not content.
-    for raw in text.removeprefix("\ufeff").splitlines():
+    for raw in text.splitlines():
         line = raw.strip()
         if not line:
             continue

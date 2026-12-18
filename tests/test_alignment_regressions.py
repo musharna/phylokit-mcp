@@ -5,8 +5,6 @@ beside it.
 - DNA `U` was counted as a state distinct from `T`. cogent3 reads `U` as `T`
   for DNA (`coerce_to`), so the engine saw identical rows where the signal
   count, the duplicate groups and the no-signal refusal saw variation.
-- A leading UTF-8 byte order mark, which Windows editors write, made a FASTA
-  file read as "does not look like FASTA".
 - The taxon-name pattern ended in `$`, which matches before a trailing newline,
   so a name ending in one passed the check that exists to keep names
   Newick-safe.
@@ -30,7 +28,6 @@ from phylokit_mcp.alignment import (
     AlignmentError,
     AlignmentStats,
     duplicate_groups,
-    parse_fasta,
     parsimony_informative,
     require_phylogenetic_signal,
     summarise,
@@ -100,35 +97,6 @@ def test_infer_tree_refuses_t_u_only_variation_before_the_engine():
     control for this path is every other `infer_tree` test in the suite."""
     with pytest.raises(AlignmentError, match="no phylogenetic signal"):
         infer_tree(_fasta(T_OR_U), model="JC", replicates=20)
-
-
-# ------------------------------------------------------------ byte order mark
-
-
-def test_a_leading_byte_order_mark_is_not_part_of_the_first_header():
-    assert parse_fasta("﻿>a\nACGT\n>b\nACGT\n") == {"a": "ACGT", "b": "ACGT"}
-    # Controls: text that is not a BOM before the first header is still
-    # refused, and a BOM anywhere but the start is still a character.
-    with pytest.raises(AlignmentError, match="does not start with a '>'"):
-        parse_fasta("x>a\nACGT\n")
-    assert parse_fasta(">a\nAC﻿GT\n") == {"a": "AC﻿GT"}
-
-
-def test_a_bom_alone_is_no_sequences():
-    with pytest.raises(AlignmentError, match="No sequences found"):
-        parse_fasta("﻿")
-
-
-def test_a_fasta_file_saved_with_a_bom_is_read_through_the_tool(tmp_path):
-    """The file boundary itself: written by Python's `utf-8-sig` codec, as a
-    Windows editor writes it, and read by the server's own path reader."""
-    rows = {"a": "AC-GT", "b": "ACCGT", "c": "AC-GA", "d": "TCCGT"}
-    with_bom = tmp_path / "bom.fasta"
-    with_bom.write_text(_fasta(rows), encoding="utf-8-sig")
-    assert with_bom.read_bytes().startswith(b"\xef\xbb\xbf>a")
-    out = map_positions(aligned=True, column=3, fasta_path=str(with_bom))
-    assert list(out["rows"]) == ["a", "b", "c", "d"]
-    assert out["rows"]["b"]["residue"] == "C"
 
 
 # ------------------------------------------------------------ name pattern

@@ -85,7 +85,7 @@ def _swapcase(seqs: dict[str, str]) -> dict[str, str]:
 
 @pytest.mark.parametrize(
     "layout",
-    ["plain", "wrapped", "crlf", "blank_lines", "descriptions", "bom", "indented"],
+    ["plain", "wrapped", "crlf", "blank_lines", "descriptions", "indented"],
 )
 @pytest.mark.parametrize("seqs", DNA_TABLE[:20])
 def test_fasta_written_any_common_way_reads_back_unchanged_and_in_order(seqs, layout):
@@ -104,8 +104,6 @@ def test_fasta_written_any_common_way_reads_back_unchanged_and_in_order(seqs, la
         text = text.replace("\n", "\r\n")
     elif layout == "blank_lines":
         text = "\n\n" + text.replace("\n>", "\n\n\n>") + "\n\n"
-    elif layout == "bom":
-        text = "﻿" + text
     parsed = parse_fasta(text)
     assert parsed == seqs
     assert list(parsed) == list(seqs)
