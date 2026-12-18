@@ -15,9 +15,13 @@ fixed count, so a failure reproduces exactly and the run time is bounded.
 Each refusal property counts the inputs it accepted and pins one accepted value
 exactly, so a decoder that refused everything would fail it.
 
-The strict xfails are bugs these loops found on this commit. Each reason names
-the bug, and the PR body gives file:line and what the caller sees. Some are also
-pinned, or fixed, by other open PRs; the reason says which.
+The strict xfails are bugs these loops found that main still has. Each reason
+names the bug, and the PR body gives file:line and what the caller sees. Each
+marker matches only `_BugReproduced`, which the test raises at the one line that
+reproduces the bug: a failing positive control, or any other regression in the
+same test, raises something else and is reported as a failure, not as the
+expected xfail. Tests whose bug main has since fixed (tip renaming, #167; the
+trees_path split) run as plain tests.
 """
 
 from __future__ import annotations
@@ -55,6 +59,21 @@ def _iqtree_error() -> type[BaseException]:
 
 
 IQTREE_ERROR = _iqtree_error()
+
+
+class _BugReproduced(Exception):
+    """The pinned bug, seen. The only exception a strict xfail here accepts."""
+
+
+class _PositiveControlFailed(Exception):
+    """A legitimate input went wrong inside a strict-xfail test. Deliberately
+    not an AssertionError and not `_BugReproduced`, so the marker cannot
+    absorb it as the expected failure."""
+
+
+def _control(ok: bool, detail: object) -> None:
+    if not ok:
+        raise _PositiveControlFailed(detail)
 
 
 def _is_refusal(exc: BaseException) -> bool:
@@ -131,12 +150,12 @@ def test_parse_fasta_agrees_with_a_reference_reader_on_seeded_text():
 
 # Line boundaries str.splitlines() honours and a FASTA file does not have:
 # vertical tab, form feed, file/group/record separators, NEL, LS, PS.
-_UNICODE_BREAKS = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", " ", " "]
+_UNICODE_BREAKS = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
 
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=_BugReproduced,
     reason=(
         "parse_fasta splits lines with str.splitlines (alignment.py:91), so a "
         "Unicode line boundary in a header's description turns the rest of it "
@@ -146,7 +165,8 @@ _UNICODE_BREAKS = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", " ", " "]
 def test_a_header_description_never_becomes_residues():
     rng = random.Random(7)
     # Positive control: a plain space ends the name, the description is dropped.
-    assert parse_fasta(">a desc MRKY\nACGT\n>b\nACGT\n") == {"a": "ACGT", "b": "ACGT"}
+    plain = parse_fasta(">a desc MRKY\nACGT\n>b\nACGT\n")
+    _control(plain == {"a": "ACGT", "b": "ACGT"}, plain)
     leaked = {}
     for sep in _UNICODE_BREAKS:
         tail = "".join(rng.choice("MRKYSWBDHVN") for _ in range(4))
@@ -156,7 +176,8 @@ def test_a_header_description_never_becomes_residues():
             leaked[repr(sep)] = got["a"]
     # The leaked letters are IUPAC codes, so validate() lets the row through:
     # the caller's sequence silently gains four residues.
-    assert leaked == {}
+    if leaked:
+        raise _BugReproduced(leaked)
 
 
 def test_validate_accepting_an_alignment_means_cogent3_accepts_it_too():
@@ -164,7 +185,7 @@ def test_validate_accepting_an_alignment_means_cogent3_accepts_it_too():
     alphabet is applied. Whatever the first lets through, the second must hold,
     or the engine call raises cogent3's AlphabetError as a masked crash."""
     rng = random.Random(11)
-    chars = string.ascii_letters + "-?.*~!#_0123456789 é­"
+    chars = string.ascii_letters + "-?.*~!#_0123456789 é\u00ad"
     passed = Counter()
     for _ in range(3000):
         moltype = rng.choice(["dna", "protein"])
@@ -203,10 +224,10 @@ NEWICK_TOKENS = list("(),:;'\"[]_ \t\n.-+eE0123456789abcd&%{}=|\\/!#é") + [
     ":",
     "\x00",
     "\udcff",
-    " ",
+    "\u2028",
     "\x0b",
     "1_0",
-    "١",  # ARABIC-INDIC DIGIT ONE, which float() reads as 1
+    "\u0661",  # ARABIC-INDIC DIGIT ONE, which float() reads as 1
 ]
 
 
@@ -216,8 +237,20 @@ def test_parse_newick_returns_a_tree_or_its_own_refusal_on_a_wide_alphabet():
     digits float() reads but Newick does not have."""
     rng = random.Random(1)
     seen = Counter()
+    label_tokens = [t for t in NEWICK_TOKENS if not set(t) & set("(),;:")]
+
+    def soup(tokens, n):
+        return "".join(rng.choice(tokens) for _ in range(rng.randint(1, n)))
+
     for _ in range(3000):
-        text = "".join(rng.choice(NEWICK_TOKENS) for _ in range(rng.randint(1, 25)))
+        if rng.random() < 0.5:
+            text = soup(NEWICK_TOKENS, 25)
+        else:
+            # Tree-shaped, with the soup in its labels and lengths.
+            text = (
+                f"(({soup(label_tokens, 4)},{soup(label_tokens, 4)})"
+                f"{soup(label_tokens, 3)}:{soup(label_tokens, 3)},c,d);"
+            )
         try:
             parse_newick(text)
         except TreeInputError:
@@ -252,17 +285,9 @@ def _random_tree(rng: random.Random, taxa, internal_labels, lengths=True) -> str
     return "(" + ",".join(nodes) + ");"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "parse_newick checks the labels as written but returns make_tree's "
-        "tree, which renames a tip whose label an internal node or cogent3's "
-        "own 'edge.N' took first: tip c becomes c.2 (newick.py:59-89; fixed by "
-        "open PR #167)"
-    ),
-)
 def test_every_tip_keeps_the_label_it_was_written_with():
+    """Found by this loop as a bug (tip c read back as c.2, a tip edge.0 as
+    edge.0.2 when an internal node took the label first); fixed by #167."""
     rng = random.Random(3)
     # Positive control: internal labels that are no tip's name rename nothing.
     for _ in range(300):
@@ -280,15 +305,6 @@ def test_every_tip_keeps_the_label_it_was_written_with():
     assert renamed == {}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "compare_trees reports a taxon c.2 the caller never wrote, and drops c "
-        "from the comparison, when an internal node is labelled c (newick.py:59; "
-        "fixed by open PR #167)"
-    ),
-)
 def test_compare_trees_compares_the_taxa_written_whatever_the_internal_labels():
     plain = "((a,b),(c,d),e);"
     identical = {
@@ -306,15 +322,6 @@ def test_compare_trees_compares_the_taxa_written_whatever_the_internal_labels():
     assert server.compare_trees("((a,b)c,(c,d),e);", plain) == identical
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "simulate_alignment returns FASTA and true_newick for a taxon c.2 when "
-        "an internal node is labelled c, so its output names a taxon not in the "
-        "tree given (newick.py:59; fixed by open PR #167)"
-    ),
-)
 def test_simulate_alignment_names_its_rows_by_the_tips_written():
     """Runs the real engine: the FASTA names are what IQ-TREE was given."""
     taxa = {"a", "b", "c", "d", "e"}
@@ -490,17 +497,9 @@ def test_trees_path_reads_the_same_two_trees_as_the_inline_arguments(tmp_path):
         server.compare_trees(trees_path=str(three))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=ValueError,
-    reason=(
-        "_two_trees splits a trees_path file on every ';' (server.py:488), "
-        "inside a quoted label or a [comment] too, so two valid trees are "
-        "refused with a wrong tree count (also pinned by #173, #177, #178, "
-        "#185, #190)"
-    ),
-)
 def test_trees_path_reads_a_semicolon_inside_a_label_or_comment(tmp_path):
+    """Found as a bug (the file was split on every ';' and refused as 'found
+    5'); main now reads the file with the Newick tokeniser."""
     a = "(('x;y',b),c,d);"
     b = "(('x;y',c),b,d)[a; comment];"
     inline = server.compare_trees(a, b)
@@ -566,7 +565,9 @@ _PARAMETER_TEMPLATES = {
     "WAG+G4{%s}": "protein",
     "TN{%s,%s}+R2{0.5,%s,0.5,%s}": "dna",
 }
-_FINITE = ["0.5", "0.25", "1", "2", "1e-3", "3.5"]
+# Each one valid in every template: a fixed gamma shape must lie in
+# [inference.MIN_GAMMA_SHAPE, inference.MAX_FIXED_GAMMA_SHAPE].
+_FINITE = ["0.5", "0.25", "1", "2", "0.05", "3.5"]
 # No "+inf": piqtree splits a model at "+", so that is refused as a component.
 _NON_FINITE = ["nan", "inf", "-inf", "1e400", "NaN", "Infinity", "-nan", "INF"]
 
@@ -595,22 +596,27 @@ def test_a_fixed_parameter_is_refused_exactly_when_it_is_not_finite():
 
 @pytest.mark.xfail(
     strict=True,
-    raises=IQTREE_ERROR,
+    raises=_BugReproduced,
     reason=(
-        "a negative fixed rate passes model_moltype's finite check "
-        "(inference.py:356, 391) and IQ-TREE's 'Negative rates found' "
-        "IqTreeError reaches the caller as a masked crash (server.py:642; also "
-        "pinned by #173, #178, #185, #189)"
+        "a negative fixed rate passes model_moltype's parameter checks "
+        "(inference.py:391, 459) and IQ-TREE's 'Negative rates found' "
+        "IqTreeError reaches the caller as a masked crash (server.py:742; "
+        "also pinned by #173, #178, #185, #189)"
     ),
 )
 def test_a_model_the_engine_cannot_use_is_refused_before_it():
     """Runs the real engine. Found by the parameter fuzz above, with the
     finite values drawn negative."""
     tree = "((a:0.1,b:0.1):0.1,(c:0.1,d:0.1):0.1);"
+    # Positive control. An IqTreeError here is NOT the pinned bug: it is not
+    # caught below, so the marker does not absorb it.
     ok = server.simulate_alignment(tree, model="HKY{3}", length=20)
-    assert sorted(parse_fasta(ok["fasta"])) == ["a", "b", "c", "d"]
-    with pytest.raises(ValueError, match="HKY\\{-3\\}"):
-        server.simulate_alignment(tree, model="HKY{-3}", length=20)
+    _control(sorted(parse_fasta(ok["fasta"])) == ["a", "b", "c", "d"], ok["fasta"])
+    try:
+        with pytest.raises(ValueError, match="HKY\\{-3\\}"):
+            server.simulate_alignment(tree, model="HKY{-3}", length=20)
+    except IQTREE_ERROR as exc:
+        raise _BugReproduced(f"{type(exc).__name__}: {exc}") from exc
 
 
 # --------------------------------------------------- branch-length decoder
@@ -705,9 +711,12 @@ def test_map_column_agrees_with_a_reference_count_at_every_column_and_residue():
             out = positions.map_column(rows, name, pos, None)
             assert out["column"] == col + 1, (rows, name, pos)
             assert out["rows"] == _reference_column(rows, col)
-        with pytest.raises(
-            AlignmentError, match=f"^position must be 1-{len(residues)}"
-        ):
+        refusal = (
+            f"^position must be 1-{len(residues)}"
+            if residues
+            else re.escape(f"{name!r} has no residues (every column is a gap)")
+        )
+        with pytest.raises(AlignmentError, match=refusal):
             positions.map_column(rows, name, len(residues) + 1, None)
     assert checked > 1500
     assert positions.map_column({"a": "A-C", "b": "-GC"}, "a", 2, None)["rows"] == {
