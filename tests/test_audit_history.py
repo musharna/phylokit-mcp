@@ -772,7 +772,7 @@ def test_configured_roots_refuse_every_route_outside(tmp_path, monkeypatch):
             )
             assert type(exc) is PathOutsideRootsError
             assert str(exc) == (
-                f"fasta_path: {route} resolves to {os.path.realpath(secret)}, which "
+                f"fasta_path: {route} names a file, which "
                 f"is outside the configured roots {real_roots}. This server only "
                 f"opens files under those directories ({roots.ENV} / --root)."
             )

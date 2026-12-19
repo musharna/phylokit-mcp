@@ -465,15 +465,6 @@ def test_a_symlink_loop_and_an_overlong_name_are_refusals_naming_the_errno(
     assert read_path(str(good), "fasta_path") == ">a\nACGT\n"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_StillBroken,
-    reason=(
-        "with roots configured, an out_path that names the root directory itself "
-        "is refused with a false report of a race ('the path changed between "
-        "the check and the open'); nothing changed"
-    ),
-)
 def test_an_out_path_naming_the_root_is_not_reported_as_a_race(tmp_path, monkeypatch):
     monkeypatch.delenv(roots.ENV, raising=False)
     root = tmp_path / "root"

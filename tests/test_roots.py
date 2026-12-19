@@ -173,8 +173,8 @@ def test_a_path_swapped_after_the_name_check_is_caught_at_the_descriptor(
     real_check = inputs._require_name_inside
     swaps: list = []
 
-    def check_then_swap(p, shown, param, roots):
-        real_check(p, shown, param, roots)
+    def check_then_swap(p, shown, param, roots, **kw):
+        real_check(p, shown, param, roots, **kw)
         while swaps:
             swaps.pop()()
 

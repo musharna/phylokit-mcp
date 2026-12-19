@@ -94,15 +94,15 @@ def test_a_name_outside_the_roots_is_refused_whole_by_the_name_given(root):
 
     assert _refusal(str(secret)) == (
         PathOutsideRootsError,
-        f"fasta_path: {secret} resolves to {secret}{tail}",
+        f"fasta_path: {secret} names a file{tail}",
     )
     assert _refusal("../outside/secret.fa", "trees_path") == (
         PathOutsideRootsError,
-        f"trees_path: {_shown('../outside/secret.fa')} resolves to {secret}{tail}",
+        f"trees_path: {_shown('../outside/secret.fa')} names a file{tail}",
     )
     assert _refusal("link.fa") == (
         PathOutsideRootsError,
-        f"fasta_path: {_shown('link.fa')} resolves to {secret}{tail}",
+        f"fasta_path: {_shown('link.fa')} names a file{tail}",
     )
 
 
