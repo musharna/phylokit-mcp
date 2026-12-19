@@ -112,11 +112,28 @@ def test_a_search_whose_final_tree_drifts_from_its_candidate_still_returns(
 
 
 def _real_yaml() -> dict:
-    """One real IQ-TREE search on REPLICATE, as piqtree receives it."""
+    """A real IQ-TREE search on REPLICATE, as piqtree receives it, whose final
+    tree agrees with its candidate: one search in about 20 drifts on its own
+    (the bug above), and a single search made the positive control below fail
+    that often (CI on #214). Bounded like the loops above."""
     aln = to_cogent3(REPLICATE, "protein")
     names = list(aln.names)
     seqs = [str(s) for s in aln.iter_seqs(names)]
-    return yaml.safe_load(iq.iq_build_tree(names, seqs, "LG", 1, 0, 1, "-st AA"))
+    errors: list[str] = []
+    for _ in range(MAX_CALLS):
+        tree_yaml = yaml.safe_load(
+            iq.iq_build_tree(names, seqs, "LG", 1, 0, 1, "-st AA")
+        )
+        try:
+            iq._process_tree_yaml(tree_yaml, list("abcdef"), iq.make_model("LG"))
+        except ParseIqTreeError as exc:
+            errors.append(str(exc))
+            continue
+        return tree_yaml
+    pytest.fail(
+        f"every one of {MAX_CALLS} real searches drifted from its candidate "
+        f"(the last error {errors[-1]!r}), so no agreeing output exists to drift by hand"
+    )
 
 
 def _best(tree_yaml: dict) -> tuple[float, str]:
