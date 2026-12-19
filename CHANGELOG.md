@@ -8,6 +8,17 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **A cancelled `infer_tree` stops at the next bootstrap replicate and frees
+  the server.** MCP's `notifications/cancelled` cancelled the request, but
+  the nonparametric bootstrap ran on a worker thread that cancellation could
+  not reach, and its loop never checked. The call went on to run every
+  remaining replicate under the engine lock, and every later call queued
+  behind it, `compare_trees` included: on the test alignment, 199 more
+  engine calls after a cancel at replicate 22 of 200. Now the replicate
+  already inside IQ-TREE finishes and none starts after it. A replicate
+  waits up to 10 ms, once, for a cancellation that has arrived but is not
+  yet read; a call nobody cancels pays that per replicate.
+
 - **A tab or other control character inside a sequence is refused instead
   of being read as a residue.** The character check asked cogent3's
   `is_valid`, which reads a byte below the alphabet's size as an alphabet
