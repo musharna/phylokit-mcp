@@ -284,26 +284,9 @@ def test_a_heartbeat_the_server_starts_with_does_not_fail_every_call(value):
     [
         pytest.param(
             "",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "PHYLOKIT_HEARTBEAT_S set but blank crashes the server at "
-                    "import with \"could not convert string to float: ''\", "
-                    "which does not name the variable (a blank PHYLOKIT_ROOTS "
-                    "means unset)"
-                ),
-            ),
         ),
         pytest.param(
             "15s",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "PHYLOKIT_HEARTBEAT_S=15s crashes the server at import with "
-                    "\"could not convert string to float: '15s'\", which does "
-                    "not name the variable"
-                ),
-            ),
         ),
     ],
 )

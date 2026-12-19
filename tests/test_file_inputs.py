@@ -32,6 +32,7 @@ from phylokit_mcp.server import (
     compare_trees,
     infer_tree,
     select_substitution_model,
+    simulate_alignment,
 )
 
 from .conftest import TRUE_NEWICK
@@ -224,6 +225,33 @@ def test_align_sequences_reads_a_path(tmp_path):
     assert (
         align_sequences(fasta_path=str(path))["fasta"] == align_sequences(seqs)["fasta"]
     )
+
+
+def test_simulate_alignment_reads_newick_path_confined_by_roots(tmp_path):
+    """`newick_path` is read as `fasta_path` is: the same rows as the text,
+    one of the two only, and inside --root when roots are set."""
+    from phylokit_mcp.roots import set_roots
+
+    inside, outside = tmp_path / "in", tmp_path / "out"
+    inside.mkdir()
+    outside.mkdir()
+    for d in (inside, outside):
+        (d / "t.nwk").write_text(TRUE_NEWICK + "\n")
+    by_text = simulate_alignment(TRUE_NEWICK, length=30, seed=5)
+    by_path = simulate_alignment(newick_path=str(outside / "t.nwk"), length=30, seed=5)
+    assert by_path == by_text
+    with pytest.raises(InputFileError, match="Give newick or newick_path, not both"):
+        simulate_alignment(TRUE_NEWICK, newick_path=str(outside / "t.nwk"))
+    set_roots([str(inside)])
+    try:
+        confined = simulate_alignment(
+            newick_path=str(inside / "t.nwk"), length=30, seed=5
+        )
+        assert confined == by_text
+        with pytest.raises(InputFileError, match=r"^newick_path: "):
+            simulate_alignment(newick_path=str(outside / "t.nwk"), length=30)
+    finally:
+        set_roots(None)
 
 
 def _rpc(proc, msg):

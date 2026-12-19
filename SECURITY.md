@@ -34,7 +34,7 @@ embeds IQ-TREE 3 as a library.
   temporary directory, has stdin closed, and is killed at a timeout.
 - **File paths are opened as given unless you set roots.** Every tool that
   takes FASTA or Newick also takes a path the server opens itself
-  (`fasta_path`, `trees_path`), and `align_sequences` can write its result to
+  (`fasta_path`, `newick_path`, `trees_path`), and `align_sequences` can write its result to
   `out_path`. By default a relative path resolves against the server's working
   directory, but nothing keeps it there: `../`, an absolute path, `~` and a
   symlinked directory all reach any file the server's user can read, or any
