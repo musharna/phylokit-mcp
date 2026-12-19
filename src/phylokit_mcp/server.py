@@ -30,11 +30,17 @@ from . import engine  # noqa: I001
 # stdlib TypedDict is safe here: pydantic only rejects it under Python < 3.12,
 # and piqtree ships wheels for 3.12+ only, so this package cannot run on a
 # version where the typing_extensions backport would be required.
+import contextlib
 import functools
 import inspect
+import logging
 import math
 import os
 import re
+import shutil
+import signal
+import sys
+import tempfile
 import threading
 import time
 import typing
@@ -52,7 +58,7 @@ from mcp.types import ToolAnnotations
 
 from . import __version__, diagnostics, msa, positions
 from . import alignment as aln_mod
-from .inputs import text_or_path, write_new_file
+from .inputs import check_new_file, text_or_path, write_new_file
 from .alignment import (
     MOLTYPES,
     AlignmentError,
@@ -646,7 +652,14 @@ def _refuse_unreadable_tip_labels(tips: list[str]) -> None:
     Labels it renames to the same name (`a+b`, `a#b`, `a_b`) come back as one
     row, so the alignment silently holds fewer sequences than the tree. In
     both cases `true_newick` would name tips the alignment was not simulated
-    on. A label renamed without colliding is passed on as before.
+    on.
+
+    What is left must also come back as written and be a name `infer_tree`
+    takes, since the output is meant to be fed straight back in: the label set
+    is `alignment._NAME_OK`. A label IQ-TREE renames alone (`x>y` simulated as
+    `x_y`) returned FASTA whose names were not `true_newick`'s tips, and one it
+    keeps but `infer_tree` refuses (`a|b`, `a/b`) returned FASTA no tool here
+    could read back.
     """
     unreadable = sorted(t for t in tips if _IQTREE_CANNOT_READ.search(t))
     if unreadable:
@@ -657,14 +670,26 @@ def _refuse_unreadable_tip_labels(tips: list[str]) -> None:
             "those tips; letters, digits and _ - . / | are kept as written."
         )
     as_read: dict[str, list[str]] = {}
+    unnamed = []
     for t in tips:
         as_read.setdefault(_IQTREE_RENAMES.sub("_", t), []).append(t)
+        if not aln_mod._NAME_OK.fullmatch(t):
+            unnamed.append(t)
     merged = sorted(t for group in as_read.values() if len(group) > 1 for t in group)
     if merged:
         raise ValueError(
             "IQ-TREE reads any character other than letters, digits and _ - . / | "
             "as '_', so these tip labels would become one name and all but one of "
             f"their sequences would be lost: {merged[:8]}. Rename them apart."
+        )
+    if unnamed:
+        raise ValueError(
+            f"Tip label(s) {sorted(unnamed)[:8]} would not name the simulated sequences "
+            "as written: IQ-TREE reads any character other than letters, digits "
+            "and _ - . / | as '_', and infer_tree takes sequence names of "
+            "letters, digits and _ - . only, so the alignment could not be "
+            "matched to true_newick or fed back in. Rename those tips using "
+            "letters, digits and _ - . only."
         )
 
 
@@ -799,6 +824,10 @@ def align_sequences(
             f"Unknown sequence_type {sequence_type!r}. Valid: {list(MOLTYPES)}."
         )
     seqs = parse_fasta(text_or_path(fasta, fasta_path, "fasta", "fasta_path"))
+    # An unusable out_path is known from the path alone: refused before MAFFT
+    # runs, not after the whole alignment. The write below checks again.
+    if out_path is not None:
+        check_new_file(out_path, "out_path")
     aligned = msa.align(seqs, sequence_type)
     stats = summarise(aligned, sequence_type)
     warnings = diagnostics.collect(stats=stats, pinned=engine.threads_pinned())
@@ -890,6 +919,12 @@ def map_positions(
                 f"Unrecognised characters for {sequence_type}: {sorted(bad)[:8]}."
             )
     else:
+        # The query is judged on what the input already says, the names and
+        # the residue counts, which aligning cannot change: an impossible one
+        # is refused before MAFFT runs. map_column checks it again, with the
+        # column bound, once there are columns.
+        msa.validate_unaligned(seqs, sequence_type)
+        positions.check_query(seqs, sequence, position, column)
         seqs = msa.align(seqs, sequence_type)
         aligned_by = {
             "name": "MAFFT",
@@ -1188,7 +1223,92 @@ def main() -> None:
     args = parser.parse_args()
     if args.root:
         set_roots(args.root)
-    build_server().run()
+    mcp = build_server()
+    with _serving_as_a_process():
+        mcp.run()
+
+
+def _remove_engine_scratch() -> None:
+    """Remove the scratch directory of the engine call in flight, if any.
+
+    piqtree (0.8.3, `iqtree._decorator`) chdirs into a fresh
+    `<TMPDIR>/piqtree_*` directory for the length of an engine call and
+    removes it in a `finally`. A signal's default action skips that
+    `finally`, so the directory, holding IQ-TREE's checkpoint, log and trees
+    for the caller's data, was left behind by every interrupted call. Calls
+    run one at a time (`_ENGINE_LOCK`), so the working directory names the
+    only one there can be. IQ-TREE may still be writing into it, so a
+    removal that races a new file is retried; once the directory is gone, no
+    file can be created in it.
+    """
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        return
+    tmp = os.path.realpath(tempfile.gettempdir())
+    if os.path.dirname(cwd) != tmp or not os.path.basename(cwd).startswith("piqtree_"):
+        return
+    for _ in range(10):
+        shutil.rmtree(cwd, ignore_errors=True)
+        if not os.path.lexists(cwd):
+            return
+
+
+def _end_on_signal(signum: int, _frame: object) -> None:
+    """End the process as `signum`'s default action would, after the cleanup
+    that default action skips. Exiting from the event loop instead does not
+    work: mcp's stdio transport reads stdin on a thread that a cancelled loop
+    waits for, so Ctrl-C left the server running until stdin closed, then
+    printed a KeyboardInterrupt traceback."""
+    _remove_engine_scratch()
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+
+
+@contextlib.contextmanager
+def _serving_as_a_process() -> typing.Iterator[None]:
+    """What the stdio server needs from its process, undone on return.
+
+    - SIGINT and SIGTERM end the process at once, as the signal it was sent
+      (exit status -2 or -15), with no traceback, and with the in-flight
+      engine call's scratch directory removed (`_end_on_signal`).
+    - The log handlers the SDK pointed at stderr write to a private
+      duplicate of fd 2. piqtree points fd 2 itself at /dev/null for the
+      length of every engine call, so a line logged meanwhile for another
+      call (a schema rejection, which does not wait for `_ENGINE_LOCK`) was
+      lost. The stdio transport escapes the same swap of fd 1 the same way.
+    """
+    with open(
+        os.dup(2),
+        "w",
+        encoding=sys.stderr.encoding or "utf-8",
+        errors="backslashreplace",
+        buffering=1,
+    ) as stream:
+        undo: list[typing.Callable[[], object]] = []
+        for handler in logging.getLogger().handlers:
+            # The SDK installs rich's RichHandler, whose console writes to
+            # sys.stderr, or without rich a StreamHandler on sys.stderr.
+            console = getattr(handler, "console", None)
+            if console is not None and console.file is sys.stderr:
+                console.file = stream
+                undo.append(functools.partial(setattr, console, "file", None))
+            elif (
+                isinstance(handler, logging.StreamHandler)
+                and handler.stream is sys.stderr
+            ):
+                handler.setStream(stream)
+                undo.append(functools.partial(handler.setStream, sys.stderr))
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            undo.append(
+                functools.partial(signal.signal, signum, signal.getsignal(signum))
+            )
+            signal.signal(signum, _end_on_signal)
+        try:
+            yield
+        finally:
+            for step in reversed(undo):
+                step()
 
 
 # `python -m phylokit_mcp.server` must work, not just the console script — it is

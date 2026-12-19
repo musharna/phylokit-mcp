@@ -136,16 +136,6 @@ def test_a_comma_in_a_tip_label_does_not_add_taxa_to_the_simulation():
     assert _simulate_tip("x,y") == ("refused", _tip_refusal("x,y"))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_StillBroken,
-    reason=(
-        "simulate_alignment returns FASTA whose names differ from true_newick's "
-        "tips when IQ-TREE renames a label without a collision: 'x>y' comes back "
-        "as 'x_y' while true_newick says 'x>y' (main pins this pending an owner "
-        "decision, tests/test_simulate_tip_labels.py)"
-    ),
-)
 def test_a_simulations_fasta_names_are_the_true_trees_tips():
     safe = _simulate_tip("x.y")
     assert safe[0] == "returned" and _names_agree(safe)
