@@ -246,15 +246,6 @@ def test_option_and_shell_shaped_model_strings_are_refused_before_the_engine(
     assert calls == ["JC"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_StillBroken,
-    reason=(
-        "a negative fixed rate or state frequency passes the finite-parameter "
-        "check and IQ-TREE's IqTreeError ('Negative rates found', 'State "
-        "frequency must be in [0,1]') reaches the caller as a masked crash"
-    ),
-)
 @pytest.mark.parametrize("model", ["GTR{-1,1,1,1,1}", "JC+F{-1,1,1,0}"])
 def test_a_negative_rate_or_frequency_is_refused_not_a_crash(model):
     ok = _outcome(simulate_alignment, STAR, model="GTR{1,1,1,1,1}", length=10)

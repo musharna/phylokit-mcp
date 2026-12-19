@@ -547,7 +547,10 @@ def test_a_model_string_is_classified_or_refused():
         except Exception as exc:  # noqa: BLE001 - classified on the next line
             assert _is_refusal(exc), f"{model!r}: {type(exc).__name__}: {exc}"
             kinds["refused"] += 1
-    assert kinds["dna"] > 10 and kinds["protein"] > 5 and kinds["refused"] > 5000, kinds
+    # The DNA floor was > 10 while two of the 12 strings this seed draws as DNA
+    # were rate counts IQ-TREE cannot read ('GTR{1,2}', 'GTR{-1}+I': GTR takes
+    # 5 or 6 rates); `model_moltype` now refuses them, as IQ-TREE does.
+    assert kinds["dna"] > 5 and kinds["protein"] > 5 and kinds["refused"] > 5000, kinds
     assert [inference.model_moltype(m) for m in ("GTR+G", "LG+G", "HKY+F+R3")] == [
         "dna",
         "protein",
@@ -594,16 +597,6 @@ def test_a_fixed_parameter_is_refused_exactly_when_it_is_not_finite():
     assert seen["refused"] > 400 and seen["accepted"] > 200, seen
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_BugReproduced,
-    reason=(
-        "a negative fixed rate passes model_moltype's parameter checks "
-        "(inference.py:391, 459) and IQ-TREE's 'Negative rates found' "
-        "IqTreeError reaches the caller as a masked crash (server.py:742; "
-        "also pinned by #173, #178, #185, #189)"
-    ),
-)
 def test_a_model_the_engine_cannot_use_is_refused_before_it():
     """Runs the real engine. Found by the parameter fuzz above, with the
     finite values drawn negative."""

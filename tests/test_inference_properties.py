@@ -245,7 +245,10 @@ def test_a_non_finite_parameter_is_refused_in_process(value):
 
 def test_a_brace_group_that_is_not_a_number_is_refused_not_raised(monkeypatch):
     """piqtree's parser rejects such text itself; the check's own `except`
-    is reached only if it ever passes one on, so a stand-in parser does."""
+    is reached only if it ever passes one on, so a stand-in parser does. The
+    value sits in the +G group: the substitution model's own braces are read
+    before the parser (`inference._fixed_rates`), so 'JC{x}' never reaches
+    this check."""
     import piqtree.model
 
     class Parsed:
@@ -260,4 +263,4 @@ def test_a_brace_group_that_is_not_a_number_is_refused_not_raised(monkeypatch):
     monkeypatch.setattr(piqtree.model, "make_model", Parsed)
     assert model_moltype("JC{1.5}") == "dna"
     with pytest.raises(ValueError, match=r"parameter 'x' that is not a finite"):
-        model_moltype("JC{x}")
+        model_moltype("JC+G{x}")

@@ -23,7 +23,6 @@ from __future__ import annotations
 import re
 
 import pytest
-from piqtree.exceptions import IqTreeError
 
 from phylokit_mcp import server
 from phylokit_mcp.alignment import (
@@ -247,15 +246,6 @@ def six_taxa_fasta() -> str:
     return simulate_alignment(TRUE_NEWICK, model="JC", length=200, seed=3)["fasta"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=IqTreeError,
-    reason=(
-        "inference.py:356 checks only that fixed rates are finite: all-zero or "
-        "1e15 GTR exchange rates reach IQ-TREE, whose 'Numerical underflow' "
-        "IqTreeError an MCP client sees as a bare 'Error executing tool'"
-    ),
-)
 @pytest.mark.parametrize(
     ("bad", "good"),
     [
@@ -275,15 +265,6 @@ def test_extreme_exchange_rates_are_refused_with_a_reason(six_taxa_fasta, bad, g
         infer_tree(six_taxa_fasta, model=bad, replicates=20, seed=1)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=BUG,
-    reason=(
-        "inference.py:356: simulate_alignment accepts GTR{0,0,0,0,0}, a rate "
-        "matrix that allows no substitution, and returns variable rows labelled "
-        "as simulated under it"
-    ),
-)
 def test_all_zero_exchange_rates_are_not_simulated_as_some_other_model():
     # Positive control: one zero rate is a real model, and it simulates.
     ok = simulate_alignment(FIVE, model="GTR{0,1,1,1,1}", length=30, seed=1)
@@ -303,15 +284,6 @@ def test_all_zero_exchange_rates_are_not_simulated_as_some_other_model():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=IqTreeError,
-    reason=(
-        "inference.py:356 refuses only non-finite fixed values: a negative "
-        "exchange rate or state frequency raises IqTreeError, a masked crash "
-        "(also pinned by open PRs #173, #178)"
-    ),
-)
 @pytest.mark.parametrize(
     ("bad", "good"),
     [

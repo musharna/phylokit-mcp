@@ -1118,14 +1118,23 @@ def test_a_simulated_alignment_with_a_pipe_tip_can_be_fed_back_in():
     assert server._load(out["fasta"], "dna") == seqs
 
 
-@pytest.mark.parametrize(
-    "model", ["JC+G0", "JC+R0", "GTR{-1,1,1,1,1}", "GTR+F{-1,1,1,1}", "GTR+F{0,0,0,0}"]
-)
-@pytest.mark.xfail(
+_ZERO_CATEGORIES = pytest.mark.xfail(
     strict=True,
     raises=_iqtree_error(),
-    reason="a model piqtree parses but IQ-TREE rejects (zero rate categories, a "
-    "negative rate or frequency) is an IqTreeError, a masked crash",
+    reason="a model piqtree parses but IQ-TREE rejects (zero rate categories) "
+    "is an IqTreeError, a masked crash",
+)
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        pytest.param("JC+G0", marks=_ZERO_CATEGORIES),
+        pytest.param("JC+R0", marks=_ZERO_CATEGORIES),
+        "GTR{-1,1,1,1,1}",
+        "GTR+F{-1,1,1,1}",
+        "GTR+F{0,0,0,0}",
+    ],
 )
 def test_a_model_iqtree_rejects_is_refused_as_the_callers_input(model):
     """LESSONS 2026-12-14 (6ddd512) class: piqtree's parser accepting a model is
