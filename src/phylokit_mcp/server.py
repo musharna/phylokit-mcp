@@ -5,8 +5,9 @@ piqtree loads, and IQ-TREE reads that variable when its thread pool initialises.
 Import order here is load-bearing, not incidental.
 
 Tools are synchronous, and they run one at a time under `_ENGINE_LOCK`.
-MCPServer runs a sync tool in a worker thread (`anyio.to_thread`), so calls a
-client sends together run concurrently unless something stops them, and
+Each call runs in a worker thread of its own (`anyio.to_thread`, see
+`_as_tool`), so calls a client sends together run concurrently unless
+something stops them, and
 piqtree's engine wrapper changes process-global state for the length of a call:
 it chdirs into a temporary directory it then deletes, and points file
 descriptors 1 and 2 at /dev/null. Interleaved, two calls left the process in a
@@ -37,10 +38,13 @@ import os
 import re
 import threading
 import time
+import types
 import typing
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 import anyio.from_thread
+import anyio.to_thread
+import numpy as np
 
 # mcp 2.x renamed FastMCP to MCPServer and moved it out of mcp.server.fastmcp,
 # which no longer exists. The class is the same one — same decorator, same
@@ -49,6 +53,7 @@ import anyio.from_thread
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import TypeAdapter, WithJsonSchema, WrapValidator
 
 from . import __version__, diagnostics, msa, positions
 from . import alignment as aln_mod
@@ -314,7 +319,11 @@ def _annotate(tree, support_by_clade: dict[str, float], tips: set[str]) -> str:
 
     Emitted alongside the structured clade list, not instead of it: the string
     is what other tools consume, but it cannot carry the conflicting clades, so
-    it is the lossy view by construction.
+    it is the lossy view by construction. Each label is the support itself,
+    to at least two places and to as many more as it takes to read back as
+    the same number. Rounded to two places, 699 of 1000 replicates (0.699)
+    was written `0.70`, on the line, for a clade every other output counts
+    as unsupported and `newick_supported` collapses.
     """
     for edge in tree.get_edge_vector(include_root=False):
         if edge.is_tip():
@@ -324,7 +333,9 @@ def _annotate(tree, support_by_clade: dict[str, float], tips: set[str]) -> str:
         side = below if ref not in below else frozenset(tips) - below
         key = format_split(side)
         if key in support_by_clade:
-            edge.name = f"{support_by_clade[key]:.2f}"
+            edge.name = np.format_float_positional(
+                support_by_clade[key], unique=True, min_digits=2
+            )
     return tree.get_newick(with_node_names=True, with_distances=True)
 
 
@@ -1104,6 +1115,86 @@ def _surfaces_refusals(fn):
     return wrapper
 
 
+def _bool_as_sent(value, handler):
+    """A JSON boolean reaches the tool as a bool; anything else as `int` reads it."""
+    return value if isinstance(value, bool) else handler(value)
+
+
+def _null_as_sent(value, handler):
+    """A JSON null reaches the tool as None; anything else as `str` reads it."""
+    return None if value is None else handler(value)
+
+
+# What the SDK's argument model reads an `int` or a `str | None` parameter as.
+# Each validates as before and publishes the same schema, but hands the tool
+# the value the client sent where the SDK would have changed it:
+#
+# - pydantic's lax mode reads JSON `true` as the integer 1, so `length: true`
+#   simulated one site and `seed: true` ran seed 1, past the `engine.is_integer`
+#   check every count argument has, which refuses a bool on a direct call.
+#   The bool now reaches that check, and its refusal names it.
+# - the SDK JSON-decodes a string given for any parameter not declared exactly
+#   `str`, so `"null"` for a `str | None` became None: a row or a file named
+#   null could not be addressed, and the call was refused as if it were absent.
+#   Declared `str`, with JSON null let through as None, it is not decoded.
+_INT_AS_SENT = Annotated[int, WrapValidator(_bool_as_sent)]
+_NULLABLE_STR_AS_SENT = Annotated[
+    str,
+    WrapValidator(_null_as_sent),
+    WithJsonSchema(TypeAdapter(str | None).json_schema()),
+]
+
+
+def _as_sent(annotation):
+    """`annotation` with each `int` and `str | None` in it read as sent."""
+    if annotation is int:
+        return _INT_AS_SENT
+    if annotation == str | None:
+        return _NULLABLE_STR_AS_SENT
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        # A union of a tuple built at run time has no `X | Y` spelling.
+        parts = tuple(_as_sent(a) for a in typing.get_args(annotation))
+        return typing.Union[parts]  # noqa: UP007
+    return annotation
+
+
+def _as_tool(fn):
+    """The coroutine `build_server` registers for the tool function `fn`.
+
+    It runs `_surfaces_refusals(fn)` on a worker thread of its own. MCPServer
+    runs a SYNC tool on anyio's shared worker pool, which lends 40 threads at
+    once, and `_with_heartbeat` ran on that thread: with the engine busy, the
+    41st and later calls of a turn queued for a thread with nothing to send
+    their progress, silent for as long as the call ahead of them ran, and a
+    client with an idle timeout aborted them. A limiter per call means every
+    call starts at once and waits on `_ENGINE_LOCK`, the one queue there is,
+    where its heartbeat covers it. Cancellation is as for a sync tool: the
+    call is not abandoned while its thread runs.
+
+    Its signature is the tool's, with `_as_sent` applied, so the argument model
+    the SDK builds from it hands the tool each argument as the client sent it.
+    """
+    guarded = _surfaces_refusals(fn)
+
+    async def tool(**kwargs):
+        return await anyio.to_thread.run_sync(
+            functools.partial(guarded, **kwargs), limiter=anyio.CapacityLimiter(1)
+        )
+
+    functools.update_wrapper(tool, guarded)
+    sig = inspect.signature(guarded)
+    tool.__signature__ = sig.replace(
+        parameters=[
+            p.replace(annotation=_as_sent(p.annotation))
+            for p in sig.parameters.values()
+        ]
+    )
+    tool.__annotations__ = {
+        name: _as_sent(hint) for name, hint in guarded.__annotations__.items()
+    }
+    return tool
+
+
 def build_server() -> MCPServer:
     """Construct a fresh server.
 
@@ -1124,22 +1215,22 @@ def build_server() -> MCPServer:
         title="Infer a phylogenetic tree with bootstrap support",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(infer_tree))
+    )(_as_tool(infer_tree))
     mcp.tool(
         title="Rank substitution models, with the margin over the runners-up",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(select_substitution_model))
+    )(_as_tool(select_substitution_model))
     mcp.tool(
         title="Compare two tree topologies",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(compare_trees))
+    )(_as_tool(compare_trees))
     mcp.tool(
         title="Simulate an alignment from a known tree",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(simulate_alignment))
+    )(_as_tool(simulate_alignment))
     mcp.tool(
         title="Align sequences with MAFFT, ready for infer_tree",
         # Not read-only since `out_path`: it can create a file. Never destructive:
@@ -1151,17 +1242,17 @@ def build_server() -> MCPServer:
             open_world_hint=False,
         ),
         structured_output=True,
-    )(_surfaces_refusals(align_sequences))
+    )(_as_tool(align_sequences))
     mcp.tool(
         title="Map a residue to its alignment column and across sequences",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(map_positions))
+    )(_as_tool(map_positions))
     mcp.tool(
         title="Engine capabilities and limits",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(capabilities))
+    )(_as_tool(capabilities))
     return mcp
 
 

@@ -35,10 +35,12 @@ def test_each_internal_node_is_labeled_with_its_own_clades_support():
     support = {"C|D": 0.57, "E|F": 0.8, "E|F|G": 0.914, "C|D|E|F|G": 1.0}
     assert set(support) == TRUE_CLADES
     out = _annotate(make_tree(TRUE_NEWICK), support, TIPS)
-    # (A,B) is labeled with C|D|E|F|G: its far side from A. Two decimals,
-    # rounded (0.914 -> 0.91), and branch lengths kept.
+    # (A,B) is labeled with C|D|E|F|G: its far side from A. At least two
+    # places, and as many more as the value needs (0.914 is not rounded to
+    # 0.91: at two places 0.699 read as 0.70, on the line), and branch
+    # lengths kept.
     assert out == (
-        "(((A:0.05,B:0.05)1.00:0.05,(C:0.05,D:0.05)0.57:0.05)0.91:0.05,"
+        "(((A:0.05,B:0.05)1.00:0.05,(C:0.05,D:0.05)0.57:0.05)0.914:0.05,"
         "(E:0.05,F:0.05)0.80:0.05,G:0.1);"
     )
 

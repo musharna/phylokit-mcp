@@ -251,10 +251,6 @@ def _labels(newick: str) -> list[str]:
     return re.findall(r"\)([^:,();]+):", newick)
 
 
-@known_bug(
-    "newick_with_support prints support 0.699 as '0.70', the supported "
-    "line, for a clade every other output calls unsupported"
-)
 def test_newick_label_never_rounds_an_unsupported_clade_up_to_the_line(
     monkeypatch,
 ):

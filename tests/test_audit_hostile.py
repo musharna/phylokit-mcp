@@ -531,15 +531,6 @@ def test_wrong_json_types_are_refused_by_the_schema_naming_the_argument():
     assert not ok.is_error and ok.structured_content["alignment"]["n_sites"] == 10
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_StillBroken,
-    reason=(
-        "over MCP a JSON boolean is coerced to an integer argument (length=true "
-        "simulates 1 site, seed=true runs seed 1), though each tool's schema "
-        "says 'integer' and engine.is_integer refuses bool on a direct call"
-    ),
-)
 def test_a_json_boolean_is_not_taken_as_an_integer_argument():
     ok = _call("simulate_alignment", {"newick": STAR, "length": 10, "seed": 1})
     assert not ok.is_error and ok.structured_content["alignment"]["n_sites"] == 10
