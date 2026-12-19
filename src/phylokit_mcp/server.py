@@ -30,12 +30,15 @@ from . import engine  # noqa: I001
 # stdlib TypedDict is safe here: pydantic only rejects it under Python < 3.12,
 # and piqtree ships wheels for 3.12+ only, so this package cannot run on a
 # version where the typing_extensions backport would be required.
+import contextlib
 import contextvars
 import functools
 import inspect
+import logging
 import math
 import os
 import re
+import sys
 import threading
 import time
 import typing
@@ -1244,7 +1247,53 @@ def main() -> None:
     args = parser.parse_args()
     if args.root:
         set_roots(args.root)
-    build_server().run()
+    mcp = build_server()
+    with _serving_as_a_process():
+        mcp.run()
+
+
+@contextlib.contextmanager
+def _serving_as_a_process() -> typing.Iterator[None]:
+    """What the stdio server needs from its process, undone on return.
+
+    The log handlers the SDK pointed at stderr write to a private duplicate of
+    fd 2. piqtree points fd 2 itself at /dev/null for the length of every
+    engine call, so a line logged meanwhile for another call (a schema
+    rejection, which does not wait for `_ENGINE_LOCK`) was lost. The stdio
+    transport escapes the same swap of fd 1 the same way.
+
+    The same fix, with signal handling besides, is in #218; this is its
+    logging half, which #217 needs because its wait between replicates moved
+    most of the event loop's logging out of the engine's window, so the test
+    pinning this bug passed by chance on CI while still losing about 1 line
+    in 80 on other hosts.
+    """
+    with open(
+        os.dup(2),
+        "w",
+        encoding=sys.stderr.encoding or "utf-8",
+        errors="backslashreplace",
+        buffering=1,
+    ) as stream:
+        undo: list[typing.Callable[[], object]] = []
+        for handler in logging.getLogger().handlers:
+            # The SDK installs rich's RichHandler, whose console writes to
+            # sys.stderr, or without rich a StreamHandler on sys.stderr.
+            console = getattr(handler, "console", None)
+            if console is not None and console.file is sys.stderr:
+                console.file = stream
+                undo.append(functools.partial(setattr, console, "file", None))
+            elif (
+                isinstance(handler, logging.StreamHandler)
+                and handler.stream is sys.stderr
+            ):
+                handler.setStream(stream)
+                undo.append(functools.partial(handler.setStream, sys.stderr))
+        try:
+            yield
+        finally:
+            for step in reversed(undo):
+                step()
 
 
 # `python -m phylokit_mcp.server` must work, not just the console script — it is

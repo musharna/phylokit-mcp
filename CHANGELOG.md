@@ -19,6 +19,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   waits up to 10 ms, once, for a cancellation that has arrived but is not
   yet read; a call nobody cancels pays that per replicate.
 
+- **A line the server logs while another call is inside the engine reaches
+  stderr.** piqtree points fd 2 at `/dev/null` for the length of every engine
+  call, and the SDK's log handler wrote to fd 2, so a schema rejection or a
+  refusal logged meanwhile was lost. The handlers now write to a private
+  duplicate of fd 2, as the stdio transport already does for fd 1.
+
 - **A tab or other control character inside a sequence is refused instead
   of being read as a residue.** The character check asked cogent3's
   `is_valid`, which reads a byte below the alphabet's size as an alphabet

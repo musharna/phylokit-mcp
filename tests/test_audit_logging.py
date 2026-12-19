@@ -494,14 +494,6 @@ def test_stdio_a_crash_reaches_the_real_stderr_with_its_traceback(
 MAX_REJECTIONS = 200
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "log lines the SDK writes while another call is inside the engine are lost: "
-        "piqtree points fd 2 at /dev/null process-wide, and the log handler writes to fd 2"
-    ),
-)
 def test_stdio_a_failure_logged_while_another_call_is_in_the_engine_reaches_stderr(
     fasta_easy, stderr_file
 ):
