@@ -236,10 +236,6 @@ def test_the_largest_seed_validate_seed_admits_is_a_fixed_seed_too():
     [("length", ("alignment", "n_sites")), ("seed", ("seed",))],
     ids=["length", "seed"],
 )
-@known_bug(
-    "through MCP the SDK coerces JSON true to 1 before engine.is_integer sees "
-    "it, so length=true simulates one site and seed=true runs seed 1"
-)
 def test_a_boolean_for_a_count_is_refused_through_mcp(argument, coerced):
     base = {"newick": TRUE_NEWICK, "length": 20, "seed": 2}
     ok = _call("simulate_alignment", base)
