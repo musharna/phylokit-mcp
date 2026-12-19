@@ -128,7 +128,8 @@ def splits_to_newick(tip_names: Iterable[str], splits: set[Split]) -> str:
         covered = frozenset().union(*kids) if kids else frozenset()
         parts = [build(k) for k in sorted(kids, key=format_split)]
         parts += [PhyloNode(name) for name in sorted(node - covered)]
-        return PhyloNode(None, children=parts)
+        # An internal node's name is not written (`with_node_names=False`).
+        return PhyloNode("", children=parts)
 
     # cogent3's writer, as `newick` and `newick_topology` use: it quotes a
     # label holding `_`, `'`, `(` and the like, which bare would read back as
