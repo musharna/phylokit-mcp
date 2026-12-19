@@ -603,7 +603,7 @@ def test_roots_are_fixed_when_set_and_replaced_or_cleared_whole(tmp_path, monkey
             read_path("x.fa", "fasta_path")
         assert str(outside.value) == (
             f"fasta_path: x.fa (relative paths resolve against the server's working "
-            f"directory, {base / 'elsewhere'}) resolves to {base / 'elsewhere' / 'x.fa'}, "
+            f"directory, {base / 'elsewhere'}) names a file, "
             f"which is outside the configured roots [{a!r}]. This server only opens "
             f"files under those directories ({roots.ENV} / --root)."
         )

@@ -199,7 +199,7 @@ def test_read_path_under_roots_closes_what_it_opens_on_every_outcome(
                 inputs.read_path(str(restricted / "good.fasta"), "fasta_path")
     assert got == _expected_reads(restricted)
     assert str(by_name.value) == (
-        f"fasta_path: {restricted}/link.fasta resolves to {outside}, which is "
+        f"fasta_path: {restricted}/link.fasta names a file, which is "
         f"outside the configured roots {[str(restricted)]}. This server only opens "
         "files under those directories (PHYLOKIT_ROOTS / --root)."
     )
