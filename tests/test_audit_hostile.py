@@ -348,16 +348,6 @@ def test_trees_path_reads_what_the_inline_form_reads(tmp_path, tree_a, tree_b):
 LINE_BOUNDARIES = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_StillBroken,
-    reason=(
-        "parse_fasta splits lines with str.splitlines(), so a unicode line "
-        "boundary (U+0085, U+2028, form feed, ...) in a header's description "
-        "turns the rest of the description into sequence: map_positions "
-        "(aligned=false) reports residue 1 of 'a' as the description's 'M'"
-    ),
-)
 def test_a_unicode_line_boundary_in_a_description_is_not_sequence():
     def first_residue(header_tail: str) -> str:
         """Residue 1 of `a`, after MAFFT aligns it with an identical `b`."""

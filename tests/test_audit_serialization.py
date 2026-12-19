@@ -283,17 +283,7 @@ def test_a_file_with_a_utf8_byte_order_mark_reads_as_the_same_file_without(tmp_p
         pytest.param("\n", id="newline-control"),
         pytest.param("\r\n", id="crlf-control"),
         *(
-            pytest.param(
-                sep,
-                id=name,
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    raises=AssertionError,
-                    reason=f"parse_fasta splits lines with str.splitlines, which "
-                    f"also breaks at {name}, so header text after it is read as "
-                    "residues and silently prepended to the sequence",
-                ),
-            )
+            pytest.param(sep, id=name)
             for sep, name in [(" ", "U+2028"), ("\x85", "U+0085"), ("\x0c", "U+000C")]
         ),
     ],
