@@ -892,14 +892,6 @@ def test_compare_trees_refusals_word_for_word(tmp_path):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "compare_trees names clades by joining tips with '|', so with a '|' in "
-        "a tip label two different clades get one name and the same name is "
-        "listed in both only_in_a and only_in_b"
-    ),
-)
 def test_compare_trees_names_each_differing_clade_distinctly():
     """`format_split` joins a clade's tips with `|`, and `parse_newick` accepts
     a `|` in a label. Taxa 0, a, a|b, b|c, c, d: A has clades {a|b, c} and

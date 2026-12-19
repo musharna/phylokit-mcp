@@ -416,18 +416,7 @@ def test_a_support_label_reads_back_on_the_same_side_of_its_line(value, line):
     "tip",
     [
         pytest.param("ab", id="plain-control"),
-        pytest.param(
-            "a_b",
-            id="underscore",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="splits_to_newick (newick_supported) writes a_b "
-                "unquoted while newick and newick_topology quote it, so a "
-                "reader that follows Newick's underscore-is-blank rule reads "
-                "a taxon 'a b' only in newick_supported",
-            ),
-        ),
+        pytest.param("a_b", id="underscore"),
     ],
 )
 def test_newick_supported_names_its_tips_as_cogent3s_writer_does(tip):
