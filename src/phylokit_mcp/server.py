@@ -30,6 +30,7 @@ from . import engine  # noqa: I001
 # stdlib TypedDict is safe here: pydantic only rejects it under Python < 3.12,
 # and piqtree ships wheels for 3.12+ only, so this package cannot run on a
 # version where the typing_extensions backport would be required.
+import contextvars
 import functools
 import inspect
 import math
@@ -70,6 +71,7 @@ from .bootstrap import (
     UFBOOT_SUPPORT,
     WEAK_SUPPORT,
     bootstrap_support,
+    cancel_requested,
     default_replicates,
     ufboot_tree,
     validate_replicates,
@@ -1082,9 +1084,13 @@ def _surfaces_refusals(fn):
 
     @functools.wraps(fn)
     def wrapper(*args, ctx: Context | None = None, **kwargs):
+        # The call runs in this thread's context even on the heartbeat's helper
+        # thread, which a plain `threading.Thread` would start without it: that
+        # context carries `cancel_requested`, set by `_stop_when_cancelled`.
+        run = contextvars.copy_context().run
         try:
             return _with_heartbeat(
-                functools.partial(locked, *args, **kwargs), ctx, fn.__name__
+                functools.partial(run, locked, *args, **kwargs), ctx, fn.__name__
             )
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
@@ -1104,6 +1110,55 @@ def _surfaces_refusals(fn):
     return wrapper
 
 
+# How long work waits between two engine calls for a cancellation already sent
+# but still unread (see `_stop_when_cancelled`). From the end of an engine call
+# to the Event being set took 1.5 to 2.5 ms when the work did not wait, so
+# competing with it for the GIL; 10 ms is four times that. Each nonparametric
+# replicate pays it once, against 25-93 s for one replicate on the field data.
+_CANCEL_READ_S = 0.01
+
+
+async def _stop_when_cancelled(ctx, call_next):
+    """Tell a tool call's engine work to stop once the call is cancelled.
+
+    On `notifications/cancelled` the SDK cancels the request's scope, which this
+    middleware runs inside. A sync tool runs on a worker thread that scope
+    cannot interrupt: anyio waits for the thread to return. So the work is
+    handed a `cancelled()` to ask (`bootstrap.cancel_requested`), backed by an
+    Event that a watcher task in the same scope sets when cancelled. It is also
+    set once the call has returned, when nothing is left to ask.
+
+    `cancelled()` waits up to `_CANCEL_READ_S` for the Event, not just reads
+    it. IQ-TREE holds the GIL for a whole engine call, so a cancellation that
+    arrives during one sits unread in the SDK's stdin thread until the call
+    returns, and the next replicate began 0.7 ms later, before the event loop
+    had read it. Waiting releases the GIL, and returns as soon as it is set.
+    """
+    if ctx.method != "tools/call":
+        return await call_next(ctx)
+    stop = threading.Event()
+
+    def cancelled() -> bool:
+        return stop.wait(_CANCEL_READ_S)
+
+    async def watch() -> None:
+        try:
+            await anyio.sleep_forever()
+        finally:
+            stop.set()
+
+    token = cancel_requested.set(cancelled)
+    try:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(watch)
+            try:
+                return await call_next(ctx)
+            finally:
+                tg.cancel_scope.cancel()
+    finally:
+        cancel_requested.reset(token)
+
+
 def build_server() -> MCPServer:
     """Construct a fresh server.
 
@@ -1120,6 +1175,7 @@ def build_server() -> MCPServer:
     """
     # `version` defaults to "" in MCPServer, which is what serverInfo carried.
     mcp = MCPServer("phylokit-mcp", version=__version__, instructions=INSTRUCTIONS)
+    mcp.middleware.append(_stop_when_cancelled)
     mcp.tool(
         title="Infer a phylogenetic tree with bootstrap support",
         annotations=_READ_ONLY,
