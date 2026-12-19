@@ -312,21 +312,6 @@ def test_a_fasta_header_ends_only_at_a_line_break(sep):
         assert parse_fasta(text) == {"s1": "GGGG", "s2": "CCCC"}
 
 
-def _label_case(label: str, raises: type[BaseException], why: str):
-    return pytest.param(
-        label,
-        id=label,
-        marks=pytest.mark.xfail(strict=True, raises=raises, reason=why),
-    )
-
-
-_SILENT = (
-    "simulate_alignment accepts a tip label outside the FASTA-safe set and "
-    "piqtree hands it to IQ-TREE unquoted, so the alignment is simulated on "
-    "different tips than true_newick reports"
-)
-
-
 @pytest.mark.parametrize(
     "label",
     [
@@ -334,7 +319,7 @@ _SILENT = (
         pytest.param("a-b", id="hyphen-control"),
         pytest.param("'a_b'", id="quoted-underscore-control"),
         pytest.param("'a,b'", id="'a,b'"),
-        _label_case("'a''b'", AssertionError, _SILENT),
+        pytest.param("'a''b'", id="'a''b'"),
         pytest.param("'a[b]'", id="'a[b]'"),
         pytest.param("'a b'", id="'a b'"),
         pytest.param("'a:b'", id="'a:b'"),

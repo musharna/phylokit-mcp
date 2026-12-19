@@ -170,11 +170,6 @@ def test_a_tip_label_iqtree_cannot_carry_is_refused_by_simulate_alignment(label,
     assert name in str(exc.value)
 
 
-@known_bug(
-    "simulate_alignment renames the quoted tip c'x to c_x without a word, so "
-    "true_newick names a tip the alignment has no row for (main's #204 left a "
-    "rename that does not collide as an owner decision)"
-)
 def test_a_renamed_tip_label_is_not_reported_under_its_old_name():
     assert _simulated_rows(PLAIN_TIPS) == ["a", "c_x", "d", "e", "f"]
 

@@ -8,6 +8,36 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **`simulate_alignment` names every sequence as its tip, in a name
+  `infer_tree` takes, or refuses the label.** A label IQ-TREE renames on its
+  own (`x>y`, or a quoted `'x''y'`, simulated as `x_y`) came back as FASTA
+  whose names were not `true_newick`'s tips, and one it keeps but
+  `infer_tree` refuses (`a|b`, `a/b`) came back as FASTA that could not be
+  fed back in. Tip labels are now letters, digits and `_ - .`, the names
+  `infer_tree` takes; any other is refused before the engine runs, by name.
+
+- **Ctrl-C stops the server, and an interrupted engine call leaves no
+  scratch files.** SIGINT did not stop an idle stdio server: it ran on until
+  stdin closed, then printed a `KeyboardInterrupt` traceback. SIGTERM during
+  an engine call (how a client ends a server it has stopped waiting for)
+  left piqtree's `piqtree_*` working directory, with IQ-TREE's checkpoint,
+  log and trees for the caller's data, in `TMPDIR`, one per interrupted
+  call. Both signals now remove that directory and end the process as the
+  signal, without a traceback.
+
+- **Log lines written while another call is in the engine reach stderr.**
+  piqtree points fd 2 at `/dev/null` for the length of every engine call, so
+  a refusal or crash logged meanwhile for another call was lost. The log
+  handler now writes to its own copy of the server's stderr.
+
+- **An unusable `out_path`, or an impossible `map_positions` query, is
+  refused before MAFFT runs.** `align_sequences` aligned the whole input
+  before refusing an `out_path` that already existed, was in a missing
+  directory or was outside the roots; `map_positions(aligned=False)` did
+  the same for a missing or unknown `sequence`, both or neither of
+  `position` and `column`, or a position past the sequence's end. Each is
+  known from the arguments alone and is now refused first.
+
 - **A tab or other control character inside a sequence is refused instead
   of being read as a residue.** The character check asked cogent3's
   `is_valid`, which reads a byte below the alphabet's size as an alphabet
@@ -67,8 +97,7 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   (`'a,b'`) was read as two tips; and a label with a space, a non-ASCII
   letter or any of `():;[]` raised IQ-TREE's own error, which an MCP client
   received as `Error executing tool`. Each is now refused before the engine
-  runs, naming the labels. A label that is renamed without colliding with
-  another (`a+b` alone) is unchanged.
+  runs, naming the labels.
 
 - **`compare_trees(trees_path=...)` reads a `;` inside a quoted label or a
   comment as part of the tree.** It split the file on every `;`, so a tree
