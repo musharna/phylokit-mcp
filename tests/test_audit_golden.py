@@ -165,6 +165,19 @@ REPRODUCIBILITY = {
     },
 }
 
+MODEL_REPRODUCIBILITY = {
+    "deterministic_across_processes": False,
+    "bit_exact_on_repeat_within_process": False,
+    "threads_pinned": True,
+    "note": "Not bit-exact, in any setting: ModelFinder reads the wall clock while "
+    "it fits each model, so the same request with the same seed -- repeated in "
+    "this process or sent to a fresh one -- can return log-likelihoods and "
+    "deltas that differ in the trailing digits, and, between models whose "
+    "scores are close, a different ranking or best_model. Treat models within "
+    "the indistinguishable margin as tied, and compare numbers with a "
+    "tolerance, never by string equality.",
+}
+
 TREE_KEYS = [
     "newick",
     "newick_with_support",
@@ -687,6 +700,7 @@ def test_select_substitution_model_result_whole(model_finder):
         "criteria_agree",
         "seed",
         "alignment",
+        "reproducibility",
         "warnings",
     ]
     assert out == {
@@ -699,6 +713,7 @@ def test_select_substitution_model_result_whole(model_finder):
         "criteria_agree": False,
         "seed": 5,
         "alignment": ALIGNMENT_40,
+        "reproducibility": MODEL_REPRODUCIBILITY,
         "warnings": [
             _thin(25, 7, "3.6", 40, FORECAST),
             DUPLICATES,
@@ -730,10 +745,11 @@ def test_select_substitution_model_named_set_result_whole(model_finder):
     )
 
     best = {"AIC": "K2P", "AICc": "JC", "BIC": "JC"}
-    assert list(out)[-4:] == [
+    assert list(out)[-5:] == [
         "restricted_to",
         "resolved_names",
         "alignment",
+        "reproducibility",
         "warnings",
     ]
     assert out == {
@@ -752,6 +768,7 @@ def test_select_substitution_model_named_set_result_whole(model_finder):
         "restricted_to": ["JC", "K2P", "F81"],
         "resolved_names": {"JC69": "JC", "K80": "K2P"},
         "alignment": ALIGNMENT_40,
+        "reproducibility": MODEL_REPRODUCIBILITY,
         "warnings": [
             _thin(25, 7, "3.6", 40, FORECAST),
             DUPLICATES,
@@ -1216,14 +1233,6 @@ def test_simulate_alignment_result_whole_on_the_real_engine():
     assert simulate_alignment(newick=FOUR, model="JC", length=40, seed=11) == out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "simulate_alignment's missing-branch-length refusal names an internal "
-        "edge by cogent3's invented name 'edge.0', which is nowhere in the "
-        "caller's Newick"
-    ),
-)
 def test_simulate_missing_length_refusal_names_only_what_the_caller_wrote():
     """The refusal gives example edges "e.g. [...]" so the caller can find them.
     A tip is named by its label. An unlabelled internal edge gets the name

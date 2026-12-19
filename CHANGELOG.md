@@ -6,7 +6,30 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- **`simulate_alignment(newick_path=...)` reads the tree from a file**, as
+  every other tool that takes FASTA or Newick already took a path. `--root`
+  confines it like `fasta_path` and `trees_path`.
+
+- **`select_substitution_model` replies carry `reproducibility`.** ModelFinder
+  reads the wall clock, so the same alignment and seed can return different
+  trailing digits and, between close models, a different `best_model` (TPM2
+  and TPM2u, measured). The `seed` argument said it fixed the search; the
+  reply now says it does not, as `infer_tree`'s does.
+
 ### Fixed
+
+- **`simulate_alignment` simulates a tree with a one-child node.** A Newick
+  node with a single child (`((a:0.1):0.05,b:0.1,...)`) was passed to IQ-TREE,
+  which refused it ("Redundant double-bracket"), and the caller saw a bare
+  crash. The node is merged into its child's edge (lengths summed) before
+  simulating, and `true_newick` is the tree as merged.
+
+- **`simulate_alignment`'s missing-branch-length refusal names edges as the
+  caller wrote them.** An unlabelled internal edge was named `edge.0`,
+  cogent3's own name, which is nowhere in the caller's Newick; it is now named
+  by the tips below it, e.g. `(A,B)`.
 
 - **A tab or other control character inside a sequence is refused instead
   of being read as a residue.** The character check asked cogent3's
@@ -84,9 +107,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   retrying it was refused because `out_path` already existed.
 
 - **`PHYLOKIT_HEARTBEAT_S` set to `nan`, `inf` or a value above Python's
-  thread-wait limit is refused when the server starts.** The server started,
-  and then every tool call failed while its engine work went on running.
-  Values of 0 or less still turn the heartbeat off.
+  thread-wait limit sends no heartbeat, and every call is answered.** Before,
+  the server started and then every tool call failed while its engine work
+  went on running. Values of 0 or less still turn the heartbeat off. A blank
+  value means unset (15 s), as a blank `PHYLOKIT_ROOTS` does, and text that is
+  not a number (`15s`) is refused at start by the variable's name; both ended
+  the server with `could not convert string to float`, naming nothing.
 
 - **Path arguments work when the server's working directory has been
   deleted.** Every `fasta_path`, `trees_path` and `out_path`, absolute ones

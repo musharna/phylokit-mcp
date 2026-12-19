@@ -441,15 +441,6 @@ def test_model_selection_under_one_fixed_clock_is_one_text(model_replies):
             assert reply["n_models_compared"] == len(reply["ranking"])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "select_substitution_model's reply depends on the wall clock (best_model "
-        "TPM2 vs TPM2u at seed 1) yet says the seed fixes the search and has no "
-        "reproducibility disclosure"
-    ),
-)
 def test_model_selection_is_fixed_by_its_arguments_or_says_it_is_not(model_replies):
     """`seed: Fixes the engine's search.` The measurement says it does not.
 

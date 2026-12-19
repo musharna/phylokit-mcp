@@ -1077,12 +1077,6 @@ def _iqtree_error():
     return IqTreeError
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_iqtree_error(),
-    reason="a Newick node with one child reaches IQ-TREE, whose 'Redundant "
-    "double-bracket' IqTreeError is re-raised as a masked crash",
-)
 def test_simulate_refuses_or_simulates_a_tree_with_a_one_child_node():
     """LESSONS 2026-12-14 (5feccd5) class: the tree is the caller's input, but
     IQ-TREE judges it first and only the long-branch refusal is translated.

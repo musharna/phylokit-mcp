@@ -368,12 +368,6 @@ def test_readme_relative_and_home_paths_resolve_on_the_server(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason="README/SECURITY say every tool taking FASTA or Newick takes a path; "
-    "simulate_alignment takes Newick and has no path parameter",
-)
 def test_every_tool_that_takes_fasta_or_newick_also_takes_a_path():
     assert "Tools that take FASTA or Newick also take a file path" in " ".join(
         README.split()
