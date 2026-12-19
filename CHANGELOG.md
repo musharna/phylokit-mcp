@@ -8,6 +8,18 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **A root written `~/data` means the home directory's `data`, and a blank
+  `--root ''` no longer opens the whole filesystem.** Roots set with `--root`
+  or `PHYLOKIT_ROOTS` were not tilde-expanded, though tool paths are: from a
+  client's JSON config, where no shell expands `~`, the root became
+  `<cwd>/~/data` and every file under `~/data` was refused. And `--root ''`
+  (a client config's `"--root", "${DATA}"` with `DATA` unset) was resolved
+  to the server's working directory, which is `/` under many clients, so it
+  confined nothing. Both sources are now resolved alike: `~` is expanded and
+  a blank entry is dropped, so `--root ''` names no root and refuses every
+  path, as a `PHYLOKIT_ROOTS` of only separators already did. A wholly blank
+  or unset `PHYLOKIT_ROOTS` still means no policy.
+
 - **A tab or other control character inside a sequence is refused instead
   of being read as a residue.** The character check asked cogent3's
   `is_valid`, which reads a byte below the alphabet's size as an alphabet
