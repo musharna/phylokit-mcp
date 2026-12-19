@@ -150,14 +150,6 @@ def test_a_windows_code_page_file_is_refused_at_its_first_byte_not_misread(
     assert parse_fasta(read_path(str(good), "fasta_path")) == ROWS
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "alignment.py:91 splits on str.splitlines, so U+2028/U+0085 inside a "
-        "header ends it there and the rest of the description becomes residues"
-    ),
-)
 @pytest.mark.parametrize("separator", ["\u2028", "\x85"])
 def test_a_unicode_line_separator_in_a_header_does_not_become_residues(
     tmp_path, separator

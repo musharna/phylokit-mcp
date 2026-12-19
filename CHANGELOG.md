@@ -8,6 +8,25 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **A header's description no longer becomes residues when it holds a
+  Unicode line boundary.** The FASTA reader split lines with
+  `str.splitlines`, which also ends a line at vertical tab, form feed,
+  `\x1c`-`\x1e`, U+0085, U+2028 and U+2029. Text pasted from a word
+  processor or web page into a header (`>a sampled at<U+2028>GATTACA`) was
+  cut there, and the rest of the description was prepended to the sequence:
+  silently, when it was made of residue letters. Lines now end only at LF,
+  CRLF or CR, so every tool reads such a header as one line.
+
+- **A row with no residues is refused by name.** A row made only of gaps
+  and missing data (`-`, `?`, `N` for DNA; `-`, `?`, `X`, `U` for protein,
+  where IQ-TREE reads `U` as unknown) passed the input checks, and IQ-TREE
+  then refused the whole alignment with "Some sequences (see above) are
+  problematic", which named no row and reached an MCP caller as the bare
+  line `Error executing tool infer_tree`. `infer_tree` and
+  `select_substitution_model` now refuse it as an input error naming each
+  such row, and `align_sequences` reports `ready_for_infer_tree: false` for
+  one.
+
 - **A tab or other control character inside a sequence is refused instead
   of being read as a residue.** The character check asked cogent3's
   `is_valid`, which reads a byte below the alphabet's size as an alphabet

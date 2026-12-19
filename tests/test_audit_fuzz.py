@@ -153,15 +153,6 @@ def test_parse_fasta_agrees_with_a_reference_reader_on_seeded_text():
 _UNICODE_BREAKS = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_BugReproduced,
-    reason=(
-        "parse_fasta splits lines with str.splitlines (alignment.py:91), so a "
-        "Unicode line boundary in a header's description turns the rest of it "
-        "into residues prepended to the sequence (also pinned by #173, #184, #190)"
-    ),
-)
 def test_a_header_description_never_becomes_residues():
     rng = random.Random(7)
     # Positive control: a plain space ends the name, the description is dropped.
