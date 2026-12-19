@@ -47,8 +47,10 @@ _GAP_CHARS = set("-.?")
 
 _MOLTYPE_FLAG = {"dna": "--nuc", "protein": "--amino"}
 
+# `{tool}` is the tool the caller called: `map_positions` aligns unaligned
+# input through `align` too, and its refusal must not name another tool.
 _INSTALL_HINT = (
-    "align_sequences needs the MAFFT binary on PATH and it was not found. "
+    "{tool} needs the MAFFT binary on PATH and it was not found. "
     "Install it with `apt install mafft`, `brew install mafft` or "
     "`conda install -c bioconda mafft`, then restart the server. The tree tools "
     "do not need it and keep working without it."
@@ -217,12 +219,18 @@ def mafft_args(moltype: str) -> list[str]:
     ]
 
 
-def align(seqs: dict[str, str], moltype: str = "dna") -> dict[str, str]:
-    """Align with MAFFT and verify the result is an alignment OF THE INPUT."""
+def align(
+    seqs: dict[str, str], moltype: str = "dna", *, tool: str = "align_sequences"
+) -> dict[str, str]:
+    """Align with MAFFT and verify the result is an alignment OF THE INPUT.
+
+    `tool` is the MCP tool on whose behalf this runs, named in the refusal
+    when MAFFT is not installed.
+    """
     validate_unaligned(seqs, moltype)
     exe = find_mafft()
     if exe is None:
-        raise MafftUnavailableError(_INSTALL_HINT)
+        raise MafftUnavailableError(_INSTALL_HINT.format(tool=tool))
 
     # MAFFT never sees a caller's name. It truncates long ones (7.505 keeps
     # 245 characters), which made valid input fail the name check below as a

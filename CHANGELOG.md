@@ -8,6 +8,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **`map_positions` on unaligned input, with MAFFT not installed, refuses
+  in its own name.** The refusal said "align_sequences needs the MAFFT
+  binary on PATH", naming a tool the caller never called. It now says
+  "map_positions needs the MAFFT binary on PATH"; `align_sequences`'
+  refusal is unchanged.
+
 - **A tab or other control character inside a sequence is refused instead
   of being read as a residue.** The character check asked cogent3's
   `is_valid`, which reads a byte below the alphabet's size as an alphabet
