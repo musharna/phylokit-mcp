@@ -62,16 +62,34 @@ class PathOutsideRootsError(InputFileError):
     """A path argument that leads outside every configured root."""
 
 
-def _require_name_inside(p: Path, shown: str, param: str, roots: list[str]) -> None:
+def _require_name_inside(
+    p: Path, shown: str, param: str, roots: list[str], *, creating: bool = False
+) -> None:
     """Refuse `p` unless it resolves inside the roots. Opens and stats nothing,
-    so the refusal is the same whether or not the file outside exists."""
-    real = os.path.realpath(p)
-    if not inside(real, roots):
-        raise PathOutsideRootsError(
-            f"{param}: {shown} resolves to {real}, which is outside the "
-            f"configured roots {roots}. This server only opens files under "
-            f"those directories ({ROOTS_ENV} / --root)."
-        )
+    so the refusal is the same whether or not the file outside exists.
+
+    `creating`: `p` names a file to create, so the directory it is created in
+    must resolve inside the roots too. That directory is what gets opened, and
+    the descriptor check binds on it (`_write_new_file_inside`); judging only
+    `p` let a path naming a root itself through (the root is inside, its
+    directory is not), to be refused at the descriptor as if it had changed.
+
+    The refusal names the path as given, never where it resolves: that is
+    where its symlinks lead, so printing it showed a confined caller the
+    target of any symlink on the host, and made the refusal for an outside
+    symlink differ from the one for a name that does not exist.
+    """
+    if not inside(os.path.realpath(p), roots):
+        names = "a file"
+    elif creating and not inside(os.path.realpath(p.parent), roots):
+        names = "a file in a directory"
+    else:
+        return
+    raise PathOutsideRootsError(
+        f"{param}: {shown} names {names}, which is outside the configured "
+        f"roots {roots}. This server only opens files under those directories "
+        f"({ROOTS_ENV} / --root)."
+    )
 
 
 def _require_fd_inside(
@@ -425,7 +443,7 @@ def _write_new_file_inside(
     and is refused before anything is created. O_EXCL does not follow a
     symlink at the file's own name, so the new file cannot land elsewhere.
     """
-    _require_name_inside(p, shown, param, roots)
+    _require_name_inside(p, shown, param, roots, creating=True)
     _require_parent_dir(p, shown, param)
     try:
         dir_fd = os.open(p.parent, os.O_RDONLY | _O_DIRECTORY)

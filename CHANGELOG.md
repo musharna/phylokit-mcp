@@ -20,6 +20,20 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **With roots set, a refusal for a path outside them no longer says where
+  the path leads.** It printed the path's `os.path.realpath`, so a confined
+  caller could learn the target of any symlink on the host, and the refusal
+  for an outside symlink differed from the one for a name that does not
+  exist, though SECURITY.md promises they are the same. The refusal now
+  names only the path as given and the roots.
+
+- **With roots set, an `out_path` naming a root directory itself is refused
+  as outside the roots, not as a race.** The name check judged the path,
+  which is inside, while the file would be created in the root's parent,
+  which is not; the descriptor check then refused it with "the path changed
+  between the check and the open" though nothing had changed. The name
+  check now also judges the directory the file is created in.
+
 - **Over MCP, an argument reaches the tool as the client sent it.**
   pydantic's lax mode read JSON `true` as the integer 1, so
   `simulate_alignment(length=true)` simulated one site, `seed=true` ran

@@ -735,7 +735,7 @@ def test_security_roots_env_is_colon_separated_and_follows_symlinks(
         with pytest.raises(PathOutsideRootsError) as refused:
             compare_trees(trees_path=shown)
         assert str(refused.value) == (
-            f"trees_path: {shown} resolves to {out / 't.nwk'}, which is outside the "
+            f"trees_path: {shown} names a file, which is outside the "
             f"configured roots {[str(r1), str(r2)]}. This server only opens files "
             "under those directories (PHYLOKIT_ROOTS / --root)."
         )

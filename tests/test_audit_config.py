@@ -330,7 +330,7 @@ def two_dirs(tmp_path):
 
 def _outside_message(path: Path, root_list: list[str]) -> str:
     return (
-        f"trees_path: {path} resolves to {path}, which is outside the configured "
+        f"trees_path: {path} names a file, which is outside the configured "
         f"roots {root_list}. This server only opens files under those "
         f"directories ({ENV} / --root)."
     )
@@ -413,7 +413,7 @@ def test_a_relative_env_root_resolves_when_first_read_and_stays(
         read_path("data/x.fa", "fasta_path")
     assert str(exc.value) == (
         f"fasta_path: data/x.fa (relative paths resolve against the server's "
-        f"working directory, {b}) resolves to {b / 'data' / 'x.fa'}, which is "
+        f"working directory, {b}) names a file, which is "
         f"outside the configured roots {[str(a / 'data')]}. This server only "
         f"opens files under those directories ({ENV} / --root)."
     )
