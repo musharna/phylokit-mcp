@@ -13,7 +13,8 @@ into an XPASS (a failure, under strict) once that defect is fixed.
   symlink targets anywhere on the host (another process's `/proc/<pid>/cwd`,
   what the server's own descriptors are), and the refusal for an outside name
   that is a symlink differs from the one for a name that does not exist.
-  `roots.py` and SECURITY.md both promise the opposite.
+  `roots.py` and SECURITY.md both promise the opposite. Fixed: the refusal
+  names only the path given; those tests are no longer xfails.
 - Without roots, `read_path` checks that the path is a regular file with
   `os.stat`, then opens the NAME again with a blocking `open`. A file swapped
   for a FIFO between the two is opened, blocks until a writer appears, and its
@@ -51,10 +52,6 @@ from .conftest import TRUE_NEWICK
 # Robinson-Foulds distance 4 from TRUE_NEWICK (test_roots.py uses the same pair).
 OTHER = "(((A:0.05,C:0.05):0.05,(B:0.05,D:0.05):0.05):0.05,(E:0.05,F:0.05):0.05,G:0.1);"
 GOOD = ">a\nACGT\n"
-SYMLINK_LEAK = (
-    "a refusal for a path outside the roots names where its symlinks lead "
-    "(os.path.realpath), disclosing targets outside the roots (inputs.py:161-167)"
-)
 
 
 def _assert_outside_refusal(msg: str, param: str, shown: str, root: Path) -> None:
@@ -84,7 +81,6 @@ def dirs(tmp_path, monkeypatch):
     set_roots(None)
 
 
-@pytest.mark.xfail(strict=True, reason=SYMLINK_LEAK)
 def test_an_outside_symlink_is_refused_like_a_missing_name_without_its_target(
     dirs,
 ):
@@ -137,7 +133,6 @@ def test_an_outside_symlink_is_refused_like_a_missing_name_without_its_target(
     assert str(linked.value).replace("a.fa", "b.fa") == str(gone.value)
 
 
-@pytest.mark.xfail(strict=True, reason=SYMLINK_LEAK)
 def test_an_out_path_symlinked_outside_is_refused_without_its_target(dirs):
     root, outside, hidden = dirs
     target = hidden / "new.fa"

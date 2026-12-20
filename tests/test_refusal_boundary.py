@@ -46,16 +46,22 @@ def _registered_tools():
 
 
 def test_every_registered_tool_passes_through_the_refusal_boundary():
+    """`build_server` registers `_as_tool(fn)`, a coroutine that runs the
+    boundary's wrapper (its `__wrapped__`) on a worker thread of its own."""
     expected = _boundary_code()
+    adapter = server._as_tool(lambda: None).__code__
     unguarded = sorted(
         t.name
         for t in _registered_tools()
-        if getattr(t.fn, "__code__", None) is not expected
+        if getattr(t.fn, "__code__", None) is not adapter
+        or getattr(getattr(t.fn, "__wrapped__", None), "__code__", None) is not expected
     )
     assert not unguarded, (
-        f"{unguarded} are registered without _surfaces_refusals, so a refusal "
-        "from them reaches the model as `Error executing tool <name>` with the "
-        "reason dropped. Wrap them where they are registered in build_server()."
+        f"{unguarded} are not registered as _as_tool(fn), the coroutine that "
+        "runs fn through _surfaces_refusals: without the boundary a refusal "
+        "reaches the model as `Error executing tool <name>` with the reason "
+        "dropped, and without _as_tool a call queued for a worker thread sends "
+        "no progress. Register them as _as_tool(fn) in build_server()."
     )
 
 

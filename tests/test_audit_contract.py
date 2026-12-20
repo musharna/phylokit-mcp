@@ -325,15 +325,6 @@ def test_trees_path_reads_the_same_two_trees_as_the_inline_arguments(tmp_path, a
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "over MCP an integer argument given JSON true is coerced to 1 before the "
-        "tool's own check: simulate_alignment(seed=true) runs with seed 1, though "
-        "the schema says integer and engine.is_integer refuses bool"
-    ),
-)
 def test_integer_arguments_refuse_a_boolean_over_mcp():
     """Seen failing: `seed: true` and `length: true` return a simulation (seed
     1, length 1). The direct call refuses `True` by design (engine.is_integer:
@@ -362,15 +353,6 @@ def test_integer_arguments_refuse_a_boolean_over_mcp():
         assert r.is_error, f"{arg}=true accepted: {r.structured_content!r:.120}"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        'over MCP a nullable string argument given the string "null" is read '
-        "as absent (the SDK JSON-decodes it), so map_positions cannot address a "
-        "sequence named null and refuses with 'position needs sequence'"
-    ),
-)
 def test_a_sequence_named_null_can_be_addressed_over_mcp():
     """Seen failing: `Error executing tool map_positions: position needs
     sequence: the row the residue is in.` The schema declares `sequence` a
@@ -396,14 +378,6 @@ def test_a_sequence_named_null_can_be_addressed_over_mcp():
     assert r.structured_content == direct
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        'over MCP fasta_path="null" (a file named null) is read as absent, '
-        "so the call is refused with 'Give fasta ... or fasta_path'"
-    ),
-)
 def test_a_file_named_null_can_be_passed_as_fasta_path_over_mcp(tmp_path, monkeypatch):
     """Seen failing: `Give fasta (the text inline) or fasta_path (the path of a
     file).`, to a call that gave fasta_path. The same file under another name is

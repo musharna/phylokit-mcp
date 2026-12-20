@@ -5,8 +5,9 @@ piqtree loads, and IQ-TREE reads that variable when its thread pool initialises.
 Import order here is load-bearing, not incidental.
 
 Tools are synchronous, and they run one at a time under `_ENGINE_LOCK`.
-MCPServer runs a sync tool in a worker thread (`anyio.to_thread`), so calls a
-client sends together run concurrently unless something stops them, and
+Each call runs in a worker thread (`anyio.to_thread`, see `_as_tool`), so
+calls a client sends together run concurrently unless something stops them,
+and
 piqtree's engine wrapper changes process-global state for the length of a call:
 it chdirs into a temporary directory it then deletes, and points file
 descriptors 1 and 2 at /dev/null. Interleaved, two calls left the process in a
@@ -44,10 +45,13 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import typing
-from typing import Any, Literal, NotRequired, TypedDict
+from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 import anyio.from_thread
+import anyio.to_thread
+import numpy as np
 
 # mcp 2.x renamed FastMCP to MCPServer and moved it out of mcp.server.fastmcp,
 # which no longer exists. The class is the same one — same decorator, same
@@ -56,6 +60,7 @@ import anyio.from_thread
 from mcp.server.mcpserver import Context, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
+from pydantic import TypeAdapter, WithJsonSchema, WrapValidator
 
 from . import __version__, diagnostics, msa, positions
 from . import alignment as aln_mod
@@ -325,7 +330,11 @@ def _annotate(tree, support_by_clade: dict[str, float], tips: set[str]) -> str:
 
     Emitted alongside the structured clade list, not instead of it: the string
     is what other tools consume, but it cannot carry the conflicting clades, so
-    it is the lossy view by construction.
+    it is the lossy view by construction. Each label is the support itself,
+    to at least two places and to as many more as it takes to read back as
+    the same number. Rounded to two places, 699 of 1000 replicates (0.699)
+    was written `0.70`, on the line, for a clade every other output counts
+    as unsupported and `newick_supported` collapses.
     """
     for edge in tree.get_edge_vector(include_root=False):
         if edge.is_tip():
@@ -335,7 +344,9 @@ def _annotate(tree, support_by_clade: dict[str, float], tips: set[str]) -> str:
         side = below if ref not in below else frozenset(tips) - below
         key = format_split(side)
         if key in support_by_clade:
-            edge.name = f"{support_by_clade[key]:.2f}"
+            edge.name = np.format_float_positional(
+                support_by_clade[key], unique=True, min_digits=2
+            )
     return tree.get_newick(with_node_names=True, with_distances=True)
 
 
@@ -1093,6 +1104,15 @@ HEARTBEAT_S = _heartbeat_interval(
 )
 
 
+# When a tool call began, set by `_as_tool` before the call waits for a worker
+# thread, so that `_with_heartbeat` counts its elapsed seconds from there: the
+# beats sent while the call waited and those sent once it runs then rise as one
+# sequence, as the protocol requires of a progress token's values.
+_CALL_STARTED: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "phylokit_call_started", default=None
+)
+
+
 def _with_heartbeat(call, ctx: Context | None, name: str):
     """Run `call`, sending progress every HEARTBEAT_S until it returns.
 
@@ -1120,7 +1140,9 @@ def _with_heartbeat(call, ctx: Context | None, name: str):
             box["error"] = exc
 
     wait = _beat_wait(HEARTBEAT_S)
-    start = time.monotonic()
+    start = _CALL_STARTED.get()
+    if start is None:
+        start = time.monotonic()
     worker = threading.Thread(target=target, name=f"phylokit-{name}", daemon=True)
     worker.start()
     while True:
@@ -1213,6 +1235,159 @@ def _surfaces_refusals(fn):
     return wrapper
 
 
+def _bool_as_sent(value, handler):
+    """A JSON boolean reaches the tool as a bool; anything else as `int` reads it."""
+    return value if isinstance(value, bool) else handler(value)
+
+
+def _null_as_sent(value, handler):
+    """A JSON null reaches the tool as None; anything else as `str` reads it."""
+    return None if value is None else handler(value)
+
+
+# What the SDK's argument model reads an `int` or a `str | None` parameter as.
+# Each validates as before and publishes the same schema, but hands the tool
+# the value the client sent where the SDK would have changed it:
+#
+# - pydantic's lax mode reads JSON `true` as the integer 1, so `length: true`
+#   simulated one site and `seed: true` ran seed 1, past the `engine.is_integer`
+#   check every count argument has, which refuses a bool on a direct call.
+#   The bool now reaches that check, and its refusal names it.
+# - the SDK JSON-decodes a string given for any parameter not declared exactly
+#   `str`, so `"null"` for a `str | None` became None: a row or a file named
+#   null could not be addressed, and the call was refused as if it were absent.
+#   Declared `str`, with JSON null let through as None, it is not decoded.
+_INT_AS_SENT = Annotated[int, WrapValidator(_bool_as_sent)]
+_NULLABLE_STR_AS_SENT = Annotated[
+    str,
+    WrapValidator(_null_as_sent),
+    WithJsonSchema(TypeAdapter(str | None).json_schema()),
+]
+
+
+def _as_sent(annotation):
+    """`annotation` with each `int` and `str | None` in it read as sent."""
+    if annotation is int:
+        return _INT_AS_SENT
+    if annotation == str | None:
+        return _NULLABLE_STR_AS_SENT
+    if typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        # A union of a tuple built at run time has no `X | Y` spelling.
+        parts = tuple(_as_sent(a) for a in typing.get_args(annotation))
+        return typing.Union[parts]  # noqa: UP007
+    return annotation
+
+
+def _as_tool(fn):
+    """The coroutine `build_server` registers for the tool function `fn`.
+
+    It runs `_surfaces_refusals(fn)` on anyio's shared worker pool, as
+    MCPServer runs a sync tool, and covers the wait for a thread itself.
+    `_with_heartbeat` beats from the call's worker thread, and the pool lends
+    40 threads at once: with the engine busy, the 41st and later calls of a
+    turn queued for a thread with nothing to send their progress, silent for
+    as long as the call ahead of them ran, and a client with an idle timeout
+    aborted them. A queued call now beats from the event loop, a coroutine
+    holding no thread, until its thread starts and `_with_heartbeat` takes
+    over, counting from the same start (`_CALL_STARTED`). The pool's cap stays:
+    a burst of calls costs 40 threads (and their helpers) at most, not one
+    each. Cancellation is as for a sync tool: a call still queued is dropped,
+    and one whose thread runs is not abandoned.
+
+    A heartbeat that fails while the call is queued fails the call, which then
+    never runs: its thread, if it has started, returns before the work.
+
+    Its signature is the tool's, with `_as_sent` applied, so the argument model
+    the SDK builds from it hands the tool each argument as the client sent it.
+    """
+    guarded = _surfaces_refusals(fn)
+    name = fn.__name__
+
+    async def tool(**kwargs):
+        ctx = kwargs.get("ctx")
+        work = functools.partial(guarded, **kwargs)
+        if (
+            ctx is None
+            or not HEARTBEAT_S > 0
+            or _beat_wait(HEARTBEAT_S) is None
+            or not _has_request(ctx)
+        ):
+            return await anyio.to_thread.run_sync(work)
+        start = time.monotonic()
+        sending = anyio.Lock()
+        admitted = False
+        failed: list[tuple[float, Exception]] = []
+
+        async def admit() -> bool:
+            # Run from the worker thread as it starts: once this returns, no
+            # queued beat is in flight or will be sent.
+            nonlocal admitted
+            async with sending:
+                admitted = True
+            return not failed
+
+        def run():
+            if not anyio.from_thread.run(admit):
+                return None
+            return work()
+
+        async def beat_while_queued(waiting: anyio.CancelScope) -> None:
+            while True:
+                await anyio.sleep(HEARTBEAT_S)
+                async with sending:
+                    if admitted:
+                        return
+                    elapsed = time.monotonic() - start
+                    try:
+                        await ctx.report_progress(
+                            elapsed, None, f"{name} queued, {elapsed:.0f} s"
+                        )
+                    except Exception as exc:  # noqa: BLE001 - raised as the call's failure below
+                        failed.append((elapsed, exc))
+                        waiting.cancel()
+                        return
+
+        # The call's own exception is raised after the task group, not in it:
+        # one raised inside reaches the SDK wrapped in an ExceptionGroup, and a
+        # refusal's ToolError is then reported as a crash.
+        result, error = None, None
+        token = _CALL_STARTED.set(start)
+        try:
+            with anyio.CancelScope() as waiting:
+                async with anyio.create_task_group() as tg:
+                    tg.start_soon(beat_while_queued, waiting)
+                    try:
+                        result = await anyio.to_thread.run_sync(run)
+                    except Exception as exc:  # noqa: BLE001 - raised below
+                        error = exc
+                    finally:
+                        tg.cancel_scope.cancel()
+        finally:
+            _CALL_STARTED.reset(token)
+        if error is not None:
+            raise error
+        if failed:
+            elapsed, cause = failed[0]
+            raise RuntimeError(
+                f"{name}: progress notification failed after {elapsed:.0f} s "
+                f"queued ({type(cause).__name__}: {cause}); the call did not run."
+            ) from cause
+        return result
+
+    functools.update_wrapper(tool, guarded)
+    sig = inspect.signature(guarded)
+    tool.__signature__ = sig.replace(
+        parameters=[
+            p.replace(annotation=_as_sent(p.annotation))
+            for p in sig.parameters.values()
+        ]
+    )
+    tool.__annotations__ = {
+        name: _as_sent(hint) for name, hint in guarded.__annotations__.items()
+    }
+    return tool
+
+
 # How long work waits between two engine calls for a cancellation already sent
 # but still unread (see `_stop_when_cancelled`). From the end of an engine call
 # to the Event being set took 1.5 to 2.5 ms when the work did not wait, so
@@ -1283,22 +1458,22 @@ def build_server() -> MCPServer:
         title="Infer a phylogenetic tree with bootstrap support",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(infer_tree))
+    )(_as_tool(infer_tree))
     mcp.tool(
         title="Rank substitution models, with the margin over the runners-up",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(select_substitution_model))
+    )(_as_tool(select_substitution_model))
     mcp.tool(
         title="Compare two tree topologies",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(compare_trees))
+    )(_as_tool(compare_trees))
     mcp.tool(
         title="Simulate an alignment from a known tree",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(simulate_alignment))
+    )(_as_tool(simulate_alignment))
     mcp.tool(
         title="Align sequences with MAFFT, ready for infer_tree",
         # Not read-only since `out_path`: it can create a file. Never destructive:
@@ -1310,17 +1485,17 @@ def build_server() -> MCPServer:
             open_world_hint=False,
         ),
         structured_output=True,
-    )(_surfaces_refusals(align_sequences))
+    )(_as_tool(align_sequences))
     mcp.tool(
         title="Map a residue to its alignment column and across sequences",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(map_positions))
+    )(_as_tool(map_positions))
     mcp.tool(
         title="Engine capabilities and limits",
         annotations=_READ_ONLY,
         structured_output=True,
-    )(_surfaces_refusals(capabilities))
+    )(_as_tool(capabilities))
     return mcp
 
 

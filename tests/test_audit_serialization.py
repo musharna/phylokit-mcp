@@ -345,25 +345,11 @@ def test_simulated_rows_are_named_as_the_tips_of_true_newick(label):
             0.699,
             SUPPORTED_LINE,
             id="0.699",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="newick_with_support writes support to two places, so "
-                "0.699 (699 of 1000) is labelled 0.70: on the supported line, "
-                "for a clade n_supported excludes and newick_supported collapses",
-            ),
         ),
         pytest.param(
             0.949,
             STRONG_LINE,
             id="0.949",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="newick_with_support writes support to two places, so "
-                "0.949 (949 of 1000) is labelled 0.95: strong, for a clade "
-                "n_strongly_supported excludes",
-            ),
         ),
     ],
 )

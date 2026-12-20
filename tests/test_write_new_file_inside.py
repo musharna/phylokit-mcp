@@ -192,7 +192,7 @@ def test_a_name_outside_the_roots_is_refused_whole_and_nothing_is_created(
         with pytest.raises(PathOutsideRootsError) as exc:
             write_new_file(given, TEXT, "out_path")
         assert str(exc.value) == (
-            f"out_path: {shown} resolves to {outside / 'new.fa'}, which is "
+            f"out_path: {shown} names a file, which is "
             f"outside the configured roots {[str(root)]}. This server only "
             f"opens files under those directories ({ENV} / --root)."
         )

@@ -62,16 +62,34 @@ class PathOutsideRootsError(InputFileError):
     """A path argument that leads outside every configured root."""
 
 
-def _require_name_inside(p: Path, shown: str, param: str, roots: list[str]) -> None:
+def _require_name_inside(
+    p: Path, shown: str, param: str, roots: list[str], *, creating: bool = False
+) -> None:
     """Refuse `p` unless it resolves inside the roots. Opens and stats nothing,
-    so the refusal is the same whether or not the file outside exists."""
-    real = os.path.realpath(p)
-    if not inside(real, roots):
-        raise PathOutsideRootsError(
-            f"{param}: {shown} resolves to {real}, which is outside the "
-            f"configured roots {roots}. This server only opens files under "
-            f"those directories ({ROOTS_ENV} / --root)."
-        )
+    so the refusal is the same whether or not the file outside exists.
+
+    `creating`: `p` names a file to create, so the directory it is created in
+    must resolve inside the roots too. That directory is what gets opened, and
+    the descriptor check binds on it (`_write_new_file_inside`); judging only
+    `p` let a path naming a root itself through (the root is inside, its
+    directory is not), to be refused at the descriptor as if it had changed.
+
+    The refusal names the path as given, never where it resolves: that is
+    where its symlinks lead, so printing it showed a confined caller the
+    target of any symlink on the host, and made the refusal for an outside
+    symlink differ from the one for a name that does not exist.
+    """
+    if not inside(os.path.realpath(p), roots):
+        names = "a file"
+    elif creating and not inside(os.path.realpath(p.parent), roots):
+        names = "a file in a directory"
+    else:
+        return
+    raise PathOutsideRootsError(
+        f"{param}: {shown} names {names}, which is outside the configured "
+        f"roots {roots}. This server only opens files under those directories "
+        f"({ROOTS_ENV} / --root)."
+    )
 
 
 def _require_fd_inside(
@@ -382,12 +400,25 @@ def check_new_file(path: str, param: str) -> None:
     in between is still refused, not overwritten.
     """
     p, shown = _as_path(path, param, "a new file")
-    roots = configured_roots()
-    if roots is not None:
-        _require_name_inside(p, shown, param, roots)
-    _require_parent_dir(p, shown, param)
+    _require_creatable(p, shown, param, configured_roots())
     if os.path.lexists(p):
         raise _already_exists(shown, param)
+
+
+def _require_creatable(
+    p: Path, shown: str, param: str, roots: list[str] | None
+) -> None:
+    """The checks on a new file's path that come before anything is opened.
+
+    One function for `check_new_file` and the write it predicts, so the two
+    cannot drift: they did, when the write began judging the directory the
+    file is created in (`creating=True`) and the pre-check did not, so an
+    `out_path` naming a root not yet on disk passed the pre-check, MAFFT ran,
+    and the write then refused it.
+    """
+    if roots is not None:
+        _require_name_inside(p, shown, param, roots, creating=True)
+    _require_parent_dir(p, shown, param)
 
 
 def write_new_file(path: str, text: str, param: str) -> str:
@@ -409,7 +440,7 @@ def write_new_file(path: str, text: str, param: str) -> str:
     roots = configured_roots()
     if roots is not None:
         return _write_new_file_inside(p, shown, data, param, roots)
-    _require_parent_dir(p, shown, param)
+    _require_creatable(p, shown, param, None)
     _create_and_write(p, data, shown, param)
     return str(p.resolve())
 
@@ -425,8 +456,7 @@ def _write_new_file_inside(
     and is refused before anything is created. O_EXCL does not follow a
     symlink at the file's own name, so the new file cannot land elsewhere.
     """
-    _require_name_inside(p, shown, param, roots)
-    _require_parent_dir(p, shown, param)
+    _require_creatable(p, shown, param, roots)
     try:
         dir_fd = os.open(p.parent, os.O_RDONLY | _O_DIRECTORY)
     except OSError as exc:

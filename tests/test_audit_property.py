@@ -505,12 +505,6 @@ def test_newick_supported_keeps_exactly_the_clades_on_or_over_the_line(
     assert res["support"]["conflicting_clades"] == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="newick_with_support rounds support to 2 places, so a clade at 0.699 "
-    "is labelled 0.70 and collapsed in newick_supported",
-)
 def test_a_label_on_the_support_line_agrees_with_the_collapsed_tree(monkeypatch):
     """server.infer_tree's two Newick outputs over one bootstrap result
     (server._annotate, splits.splits_to_newick, bootstrap.as_dict): a clade

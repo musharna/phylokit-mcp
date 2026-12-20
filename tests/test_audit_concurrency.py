@@ -375,13 +375,6 @@ def test_a_call_its_client_cancels_while_queued_frees_the_lock_and_the_next_call
     assert not lock.locked()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "server._with_heartbeat runs inside anyio's 40-thread worker pool, so "
-        "calls queued past the 40th send no progress while they wait"
-    ),
-)
 def test_every_queued_call_heartbeats_even_past_the_worker_thread_limit(monkeypatch):
     """server.py:19-20 promises progress "while it runs or queues for the lock".
 
