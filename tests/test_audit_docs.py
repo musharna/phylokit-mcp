@@ -368,12 +368,6 @@ def test_readme_relative_and_home_paths_resolve_on_the_server(
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason="README/SECURITY say every tool taking FASTA or Newick takes a path; "
-    "simulate_alignment takes Newick and has no path parameter",
-)
 def test_every_tool_that_takes_fasta_or_newick_also_takes_a_path():
     assert "Tools that take FASTA or Newick also take a file path" in " ".join(
         README.split()
@@ -1199,12 +1193,6 @@ def test_signal_refusal_holds_for_rna_spelled_sequences():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason="msa.py:50 _INSTALL_HINT always says 'align_sequences needs the MAFFT "
-    "binary', so map_positions(aligned=False) refuses in another tool's name",
-)
 def test_map_positions_mafft_refusal_names_map_positions(monkeypatch, tmp_path):
     """docs/INSTALL.md: map_positions on unaligned input needs MAFFT too. Its
     refusal should say so of map_positions, the tool the caller called."""

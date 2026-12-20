@@ -112,11 +112,27 @@ def test_a_search_whose_final_tree_drifts_from_its_candidate_still_returns(
 
 
 def _real_yaml() -> dict:
-    """One real IQ-TREE search on REPLICATE, as piqtree receives it."""
+    """A real IQ-TREE search on REPLICATE whose final tree is, as text, its best
+    candidate: output that agrees, as piqtree receives it.
+
+    One search is not enough: about 1 in 30 drifts (5 of 150 measured), and
+    then the positive control below fails on the very drift this module is
+    about (CI on #215). Agreement is judged by string identity, not by
+    piqtree's own `_tree_equal`, so the control still tests piqtree's lookup.
+    """
     aln = to_cogent3(REPLICATE, "protein")
     names = list(aln.names)
     seqs = [str(s) for s in aln.iter_seqs(names)]
-    return yaml.safe_load(iq.iq_build_tree(names, seqs, "LG", 1, 0, 1, "-st AA"))
+    for _ in range(MAX_CALLS):
+        tree_yaml = yaml.safe_load(
+            iq.iq_build_tree(names, seqs, "LG", 1, 0, 1, "-st AA")
+        )
+        if _best(tree_yaml)[1] == tree_yaml["PhyloTree"]["newick"]:
+            return tree_yaml
+    raise AssertionError(
+        f"no search in {MAX_CALLS} had a final tree equal to its best "
+        "candidate, so there is no agreeing output to start from"
+    )
 
 
 def _best(tree_yaml: dict) -> tuple[float, str]:

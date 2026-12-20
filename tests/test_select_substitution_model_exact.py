@@ -49,6 +49,20 @@ ADVISORIES = [
 ]
 
 
+MODEL_REPRODUCIBILITY = {
+    "deterministic_across_processes": False,
+    "bit_exact_on_repeat_within_process": False,
+    "threads_pinned": True,
+    "note": "Not bit-exact, in any setting: ModelFinder reads the wall clock while "
+    "it fits each model, so the same request with the same seed -- repeated in "
+    "this process or sent to a fresh one -- can return log-likelihoods and "
+    "deltas that differ in the trailing digits, and, between models whose "
+    "scores are close, a different ranking or best_model. Treat models within "
+    "the indistinguishable margin as tied, and compare numbers with a "
+    "tolerance, never by string equality.",
+}
+
+
 def _expected(warnings: list[dict]) -> dict:
     return {
         "criterion": "AIC",
@@ -67,6 +81,7 @@ def _expected(warnings: list[dict]) -> dict:
             "fraction_gaps": 0.0,
             "duplicate_sequences": [["A", "B"]],
         },
+        "reproducibility": MODEL_REPRODUCIBILITY,
         "warnings": warnings,
     }
 

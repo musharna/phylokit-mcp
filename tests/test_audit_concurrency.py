@@ -453,13 +453,6 @@ _INIT = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "SIGTERM during an engine call leaves piqtree's scratch directory "
-        "(checkpoint, log, tree files) in TMPDIR"
-    ),
-)
 def test_sigterm_during_an_engine_call_leaves_no_scratch_directory(
     tmp_path, fasta_easy
 ):

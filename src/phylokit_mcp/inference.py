@@ -16,7 +16,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from .engine import build_tree, piqtree
+from .engine import build_tree, engine_model, piqtree
 
 # Conventional readings of an information-criterion gap. Burnham & Anderson
 # (2002) treat models within ~2 of the best as essentially indistinguishable.
@@ -445,26 +445,176 @@ def _require_finite_parameters(model: str, parsed) -> None:
         )
 
 
+# IQ-TREE's rate groups for each reversible DNA model (model/modeldna.cpp,
+# `getDNAModelInfo`), keyed by piqtree's name for the model: one digit per base
+# pair, in the order of `_BASE_PAIRS`. Groups 1 to n are the model's free
+# rates, fixed in order by the values in its braces; group 0 is the reference
+# rate, 1 unless one value more is given (`ModelDNA::readRates`).
+_DNA_RATE_GROUPS = {
+    **dict.fromkeys(("JC", "JC69", "F81"), "000000"),
+    **dict.fromkeys(("K2P", "K80", "HKY", "HKY85"), "010010"),
+    **dict.fromkeys(("K3P", "K81", "K81u"), "012210"),
+    **dict.fromkeys(("TN", "TN93", "TNe"), "010020"),
+    **dict.fromkeys(("TPM2", "TPM2u"), "121020"),
+    **dict.fromkeys(("TPM3", "TPM3u"), "120120"),
+    **dict.fromkeys(("TIM", "TIMe"), "012230"),
+    **dict.fromkeys(("TIM2", "TIM2e"), "121030"),
+    **dict.fromkeys(("TIM3", "TIM3e"), "120130"),
+    **dict.fromkeys(("TVM", "TVMe"), "412310"),
+    **dict.fromkeys(("SYM", "GTR"), "123450"),
+}
+_BASE_PAIRS = ("AC", "AG", "AT", "CG", "CT", "GT")
+# A rate under 1/MAX_RATE_SPREAD of the fastest does not link its two bases.
+# IQ-TREE cannot fit a model whose rates leave the bases in classes that do
+# not exchange. Measured on piqtree 0.8.3, on simulated alignments of 60-1000
+# sites: GTR{0,0,0,0,0}, and K2P{k} and GTR{k,1,1,1,1} at k = 1e12, 1e13 and
+# 1e15, failed with "Numerical underflow" on all three tried, and
+# GTR{1e14,1,1,1,1}, GTR{0,0,0,0,0,0} and JC{0} aborted the process
+# (SIGABRT). At k = 1e10, K2P failed on three of five alignments (branch
+# lengths 0.01-0.8); every k up to 1e9 fitted on all five. The bound is two
+# orders under the first failure, as MAX_FIXED_GAMMA_SHAPE is.
+MAX_RATE_SPREAD = 1e8
+# The state count IQ-TREE reads fixed frequencies for, per molecule type.
+_N_STATES = {"dna": 4, "protein": 20}
+# IQ-TREE refuses fixed frequencies summing to this or less
+# (`ModelMarkov::readStateFreq`).
+_MIN_FREQUENCY_SUM = 1e-5
+
+
+def _fixed_rates(model: str) -> list[float] | None:
+    """The values in the substitution model's own braces, or None if it has none.
+
+    Read here, before piqtree's parser: piqtree reads them with a bare
+    `float()`, so 'HKY{1,x}' and 'GTR{}' were refused as "could not convert
+    string to float: 'x'", naming neither the model nor the argument. Split as
+    piqtree splits them (at the first '+', then at ','); a missing closing
+    brace is left to piqtree, whose message names the model.
+    """
+    head = model.split("+", 1)[0]
+    start = head.find("{")
+    if start == -1 or not head.endswith("}"):
+        return None
+    values = []
+    for item in head[start + 1 : -1].split(","):
+        try:
+            values.append(float(item.strip()))
+        except ValueError:
+            raise ValueError(
+                f"Model {model!r} fixes a rate {item.strip()!r} that is not a "
+                "number. Fixed rates are numbers separated by commas, e.g. "
+                "'HKY{2}' or 'GTR{1,2,1,1,2}'."
+            ) from None
+    return values
+
+
+def _require_usable_rates(model: str, parsed, values: list[float] | None) -> None:
+    """Refuse fixed exchange rates IQ-TREE cannot read, or cannot fit.
+
+    Read as `ModelDNA::readRates` reads them: a model with n free rates takes
+    n values, or n + 1 to fix the reference rate too, and none below 0. Fewer
+    ('GTR{1,2}') or a negative one ('HKY{-2}') reached IQ-TREE, whose refusal
+    came back as a crash. Then the rate matrix those values make must link
+    every base to every other through rates within MAX_RATE_SPREAD of the
+    fastest: 'GTR{0,0,0,0,0}' (only G-T, the reference rate, left at 1) and
+    'GTR{1e15,1,1,1,1}' could not be fitted, and 'GTR{0,0,0,0,0,0}' aborted
+    the process. Models IQ-TREE reads another way (UNREST, the Lie Markov
+    models) have no entry in `_DNA_RATE_GROUPS` and are not checked here.
+    """
+    if values is None:
+        return
+    # A plain attribute, not piqtree's `base_model` property: no call into the
+    # engine's API, which `benchmarks/perf` counts. Only a parameterised DNA
+    # model has it, and only those have values to read.
+    name = str(getattr(getattr(parsed.submod_type, "dna_model", None), "value", ""))
+    groups = _DNA_RATE_GROUPS.get(name)
+    if groups is None:
+        return
+    n = int(max(groups))
+    if len(values) not in (n, n + 1):
+        example = f"{name}{{{','.join(['1'] * n)}}}" if n else name
+        raise ValueError(
+            f"Model {model!r} fixes {len(values)} rate(s); {name} has {n} free "
+            f"rate(s), so it takes {n}, or {n + 1} to fix its reference rate "
+            f"(otherwise 1) too, e.g. {example!r}."
+        )
+    negative = [v for v in values if v < 0]
+    if negative:
+        raise ValueError(
+            f"Model {model!r} fixes a rate below 0 ({negative[0]!r}). IQ-TREE "
+            "refuses a negative rate only once the run has started. Exchange "
+            "rates must be 0 or more."
+        )
+    by_group = {str(i + 1): v for i, v in enumerate(values[:n])}
+    by_group["0"] = values[n] if len(values) > n else 1.0
+    rates = [by_group[g] for g in groups]
+    fastest = max(rates)
+    linked = {b: {b} for b in "ACGT"}
+    for pair, rate in zip(_BASE_PAIRS, rates):
+        if rate > 0 and rate * MAX_RATE_SPREAD >= fastest:
+            joined = linked[pair[0]] | linked[pair[1]]
+            for b in joined:
+                linked[b] = joined
+    classes = sorted({"".join(sorted(c)) for c in linked.values()})
+    if len(classes) > 1:
+        shown = ", ".join(f"{p[0]}-{p[1]} {r:g}" for p, r in zip(_BASE_PAIRS, rates))
+        raise ValueError(
+            f"Model {model!r} fixes exchange rates ({shown}) under which "
+            f"{' and '.join(classes)} never exchange: every rate between them "
+            f"is 0 or under 1/{MAX_RATE_SPREAD:g} of the fastest. IQ-TREE "
+            "cannot fit such a model (its likelihood underflows, or the "
+            "process aborts). Fix rates that link every base to every other, "
+            "e.g. 'GTR{0,1,1,1,1}', or leave them to be estimated."
+        )
+
+
+def _require_usable_frequencies(model: str, parsed, moltype: str) -> None:
+    """Refuse fixed state frequencies IQ-TREE cannot read.
+
+    Read as `ModelMarkov::readStateFreq` reads them: one per state of the
+    model's molecule type, none below 0, and a sum above 1e-5 (they are then
+    normalised to sum to 1). Otherwise IQ-TREE's refusal came back as a crash.
+    """
+    frequencies = getattr(getattr(parsed, "freq_type", None), "frequencies", None)
+    if frequencies is None:
+        return
+    n_states = _N_STATES[moltype]
+    if len(frequencies) != n_states:
+        raise ValueError(
+            f"Model {model!r} fixes {len(frequencies)} state frequencies; a "
+            f"{moltype} model takes {n_states}, one per state."
+        )
+    if min(frequencies) < 0 or sum(frequencies) <= _MIN_FREQUENCY_SUM:
+        raise ValueError(
+            f"Model {model!r} fixes state frequencies {list(frequencies)!r}; "
+            "each must be 0 or more and their sum above 0. IQ-TREE refuses "
+            "these only once the run has started."
+        )
+
+
 def model_moltype(model: str) -> str:
     """The molecule type a substitution model is defined over, per piqtree.
 
-    Parsed with piqtree's `make_model`, the same parser the engine call uses, so
-    a name it does not know is refused here with its message rather than later.
-    Every tool that passes a model to the engine (`infer_tree` through
-    `require_model_for`, `simulate_alignment` directly) calls this first.
+    Parsed with piqtree's `make_model`, the same parser the engine call uses
+    (through `engine_model`, which keeps +ASC), so a name it does not know is
+    refused here with its message rather than later. Its fixed values are then
+    read as IQ-TREE reads them. Every tool that passes a model to the engine
+    (`infer_tree` through `require_model_for`, `simulate_alignment` directly)
+    calls this first.
     """
-    from piqtree.model import make_model
-
-    parsed = make_model(model)
+    rates = _fixed_rates(model)
+    parsed = engine_model(model)
     _require_finite_parameters(model, parsed)
     kind = parsed.submod_type.model_type()
     try:
-        return _MODEL_KIND_TO_MOLTYPE[kind]
+        moltype = _MODEL_KIND_TO_MOLTYPE[kind]
     except KeyError:
         raise ValueError(
             f"Model {model!r} is a {kind} model; this server supports "
             f"{sorted(_MODEL_KIND_TO_MOLTYPE.values())} only."
         ) from None
+    _require_usable_rates(model, parsed, rates)
+    _require_usable_frequencies(model, parsed, moltype)
+    return moltype
 
 
 def require_model_for(model: str, moltype: str) -> None:

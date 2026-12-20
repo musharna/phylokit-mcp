@@ -210,8 +210,9 @@ SIM_CASES = [
 @pytest.mark.parametrize(("seed", "n", "length"), SIM_CASES)
 def test_simulate_alignment_returns_one_row_per_tip_under_its_name(seed, n, length):
     rng = random.Random(SEED + 5000 + seed)
-    # Labels from the characters IQ-TREE keeps as written.
-    pool = "abcXYZ019_-.|/"
+    # Labels from the characters simulate_alignment takes: those IQ-TREE keeps
+    # as written and infer_tree accepts in a sequence name.
+    pool = "abcXYZ019_-."
     names = sorted(
         {
             "".join(rng.choice(pool) for _ in range(rng.randint(1, 6))) + str(i)

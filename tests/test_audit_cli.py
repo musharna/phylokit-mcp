@@ -301,11 +301,6 @@ def test_a_relative_root_is_resolved_against_the_launch_directory(layout):
         assert s.close() == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="--root '' is taken as the working directory ('/' under a client), "
-    "so an empty root confines nothing; PHYLOKIT_ROOTS='' means no policy",
-)
 def test_an_empty_root_does_not_open_the_whole_filesystem(layout):
     """A client config `"args": ["--root", "${DATA}"]` with DATA unset passes
     an empty string. Launched from `/`, as desktop clients commonly launch
@@ -336,11 +331,6 @@ def test_an_empty_root_does_not_open_the_whole_filesystem(layout):
     assert not _read_ok(got), "an empty --root let the server read outside/"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="a root spelled '~/data' (no shell, as in a JSON client config) is not "
-    "tilde-expanded though tool paths are, so every file under ~/data is refused",
-)
 @pytest.mark.parametrize("how", ["flag", "env"])
 def test_a_root_spelled_with_a_tilde_means_the_home_directory(tmp_path, how):
     home = (tmp_path / "home").resolve()
@@ -377,11 +367,6 @@ def test_a_root_spelled_with_a_tilde_means_the_home_directory(tmp_path, how):
 # --- interrupt -----------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Ctrl-C (SIGINT) does not stop an idle server: it runs on until stdin "
-    "closes, then prints a KeyboardInterrupt traceback",
-)
 def test_ctrl_c_stops_an_idle_server_without_a_traceback(tmp_path):
     """mcp's stdio transport reads stdin in a worker thread; SIGINT cancels the
     event loop, which then waits on that blocked read. Measured: two SIGINTs

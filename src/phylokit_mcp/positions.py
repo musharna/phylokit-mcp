@@ -91,15 +91,18 @@ def _at_column(row: str, col: int) -> dict[str, Any]:
     }
 
 
-def map_column(
-    aligned: dict[str, str],
+def check_query(
+    rows: dict[str, str],
     sequence: str | None,
     position: int | None,
     column: int | None,
-) -> dict[str, Any]:
-    """The column of `sequence`'s residue `position`, or the given `column`, and
-    what every row holds there."""
-    n_columns = _check_rows(aligned)
+) -> None:
+    """Refuse a query that the rows' names and residue counts already rule out.
+
+    Neither changes when the rows are aligned, so these checks hold for
+    unaligned rows too, and `map_positions` makes them before running MAFFT.
+    The column's own bound needs the alignment, and stays in `map_column`.
+    """
     if (position is None) == (column is None):
         raise AlignmentError(
             "Give exactly one of position (a residue of `sequence`) and column "
@@ -109,15 +112,15 @@ def map_column(
         raise AlignmentError(
             f"sequence must be a sequence name (a string); got {sequence!r}."
         )
-    if sequence is not None and sequence not in aligned:
+    if sequence is not None and sequence not in rows:
         raise AlignmentError(
-            f"No sequence named {sequence!r}. Names: {sorted(aligned)[:20]}"
-            + (" ..." if len(aligned) > 20 else "")
+            f"No sequence named {sequence!r}. Names: {sorted(rows)[:20]}"
+            + (" ..." if len(rows) > 20 else "")
         )
     if position is not None:
         if sequence is None:
             raise AlignmentError("position needs sequence: the row the residue is in.")
-        row = aligned[sequence]
+        row = rows[sequence]
         n_res = len(row) - row.count(GAP)
         if n_res == 0:
             raise AlignmentError(
@@ -129,6 +132,22 @@ def map_column(
                 f"position must be 1-{n_res}: {sequence!r} has {n_res} residues "
                 f"(gaps not counted); got {position!r}."
             )
+
+
+def map_column(
+    aligned: dict[str, str],
+    sequence: str | None,
+    position: int | None,
+    column: int | None,
+) -> dict[str, Any]:
+    """The column of `sequence`'s residue `position`, or the given `column`, and
+    what every row holds there."""
+    n_columns = _check_rows(aligned)
+    check_query(aligned, sequence, position, column)
+    if position is not None:
+        # Narrows None away only: check_query refused a position without a
+        # sequence.
+        row = aligned[cast(str, sequence)]
         # Native from here on: a numpy integer echoed in `query` would make
         # the result unserialisable.
         position = int(position)

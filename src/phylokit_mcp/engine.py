@@ -66,6 +66,43 @@ def threads_pinned() -> bool:
 # Matched whole: any other parse error is a different failure.
 LNL_NOT_FOUND = "IQ-TREE output is malformed, likelihood not found."
 
+# IQ-TREE's ascertainment-bias correction, a model component of its own.
+ASCERTAINMENT = "ASC"
+# IQ-TREE's refusal of +ASC on an alignment with invariant sites (main
+# function `Invalid use of +ASC because of N invariant sites in the alignment`).
+ASC_INVARIANT_SITES = "Invalid use of +ASC because of "
+
+
+def engine_model(model: str) -> Any:
+    """The model as the engine is handed it: piqtree's `Model`, with +ASC kept.
+
+    piqtree's `make_model` knows no ascertainment-bias component, and refuses
+    one as "contains unexpected component". ModelFinder adds it to every model
+    it scores on an alignment of variable sites only, so on a SNP alignment
+    `select_substitution_model` named 'HKY+ASC' best and `infer_tree` refused
+    that very name. IQ-TREE takes +ASC anywhere after the substitution model
+    (measured on piqtree 0.8.3: 'GTR+F+ASC+G4' and 'GTR+F+G4+ASC' fit the same
+    model), so the rest is parsed by piqtree and +ASC is written after it.
+    """
+    # This module pins the threads when it is imported, so piqtree is imported
+    # under the pin.
+    from piqtree.model import Model, make_model
+
+    head, *components = model.split("+")
+    rest = [c for c in components if c != ASCERTAINMENT]
+    if len(rest) == len(components):
+        return make_model(model)
+    if len(components) - len(rest) > 1:
+        raise ValueError(f"Model {model!r} contains +{ASCERTAINMENT} more than once.")
+
+    class AscertainedModel(Model):
+        def __str__(self) -> str:
+            return f"{super().__str__()}+{ASCERTAINMENT}"
+
+    spec = AscertainedModel.__new__(AscertainedModel)
+    spec.__dict__.update(vars(make_model("+".join([head, *rest]))))
+    return spec
+
 
 def build_tree(
     pt: Any,
@@ -92,21 +129,38 @@ def build_tree(
     candidate with the final tree's unrooted topology (`match_final_topology`).
     Any other error, and a final tree with no such candidate, is raised as
     before.
+
+    A model with +ASC is handed over as `engine_model` builds it, since
+    piqtree's own parser refuses that component; any other model goes as the
+    string. IQ-TREE refuses +ASC on an alignment with invariant sites, by its
+    own count of them (a column that varies only by gaps is one); that refusal
+    is about the caller's model and data, so it is passed on as one.
     """
     kwargs: dict[str, Any] = {"rand_seed": rand_seed, "other_options": other_options}
     if bootstrap_replicates is not None:
         kwargs["bootstrap_replicates"] = bootstrap_replicates
+    spec = engine_model(model) if ASCERTAINMENT in model.split("+") else model
+    errors = importlib.import_module("piqtree.exceptions")
     try:
-        return pt.build_tree(aln, model, **kwargs)
-    except importlib.import_module("piqtree.exceptions").ParseIqTreeError as exc:
+        return pt.build_tree(aln, spec, **kwargs)
+    except errors.ParseIqTreeError as exc:
         if str(exc) != LNL_NOT_FOUND:
             raise
-    return _search_again(aln, model, rand_seed, other_options, bootstrap_replicates)
+    except errors.IqTreeError as exc:
+        if not str(exc).startswith(ASC_INVARIANT_SITES):
+            raise
+        raise ValueError(
+            f"Model {model!r} has +{ASCERTAINMENT}, the correction for an "
+            "alignment of variable sites only, and IQ-TREE refuses it here: "
+            f"{exc}. Drop +{ASCERTAINMENT} from the model, or remove the "
+            "invariant sites (including columns that vary only by gaps)."
+        ) from exc
+    return _search_again(aln, spec, rand_seed, other_options, bootstrap_replicates)
 
 
 def _search_again(
     aln: Any,
-    model: str,
+    model: Any,
     rand_seed: int,
     other_options: str,
     bootstrap_replicates: int | None,
@@ -124,7 +178,9 @@ def _search_again(
     load_yaml = (
         getattr(iq, "load_yaml", None) or importlib.import_module("yaml").safe_load
     )
-    model_spec = iq.make_model(model)
+    # A string as piqtree's own path parses it; a model `engine_model` built
+    # (+ASC) as it is.
+    model_spec = iq.make_model(model) if isinstance(model, str) else model
     names = aln.names
     seqs = [str(seq) for seq in aln.iter_seqs(names)]
     tree_yaml = load_yaml(

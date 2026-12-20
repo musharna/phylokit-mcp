@@ -293,27 +293,7 @@ def test_build_server_leaves_the_module_tools_as_they_were_and_servers_apart():
     assert anyio.run(names, first) == sorted([*seven, "only_on_first"])
 
 
-def _heartbeat_xfail(raw: str, seen: str):
-    return pytest.param(
-        raw,
-        marks=pytest.mark.xfail(
-            strict=True,
-            reason=(
-                f"PHYLOKIT_HEARTBEAT_S={raw} is accepted at import, then every "
-                f"tool call from a client fails ({seen}) while the work runs on, "
-                "detached, holding the engine lock"
-            ),
-        ),
-    )
-
-
-@pytest.mark.parametrize(
-    "raw",
-    [
-        _heartbeat_xfail("nan", "'Invalid value NaN (not a number)'"),
-        _heartbeat_xfail("inf", "OverflowError, 'Error executing tool'"),
-    ],
-)
+@pytest.mark.parametrize("raw", ["nan", "inf"])
 def test_a_heartbeat_interval_from_the_environment_cannot_break_every_call(
     raw, monkeypatch
 ):
