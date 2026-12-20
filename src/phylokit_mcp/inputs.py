@@ -400,12 +400,25 @@ def check_new_file(path: str, param: str) -> None:
     in between is still refused, not overwritten.
     """
     p, shown = _as_path(path, param, "a new file")
-    roots = configured_roots()
-    if roots is not None:
-        _require_name_inside(p, shown, param, roots)
-    _require_parent_dir(p, shown, param)
+    _require_creatable(p, shown, param, configured_roots())
     if os.path.lexists(p):
         raise _already_exists(shown, param)
+
+
+def _require_creatable(
+    p: Path, shown: str, param: str, roots: list[str] | None
+) -> None:
+    """The checks on a new file's path that come before anything is opened.
+
+    One function for `check_new_file` and the write it predicts, so the two
+    cannot drift: they did, when the write began judging the directory the
+    file is created in (`creating=True`) and the pre-check did not, so an
+    `out_path` naming a root not yet on disk passed the pre-check, MAFFT ran,
+    and the write then refused it.
+    """
+    if roots is not None:
+        _require_name_inside(p, shown, param, roots, creating=True)
+    _require_parent_dir(p, shown, param)
 
 
 def write_new_file(path: str, text: str, param: str) -> str:
@@ -427,7 +440,7 @@ def write_new_file(path: str, text: str, param: str) -> str:
     roots = configured_roots()
     if roots is not None:
         return _write_new_file_inside(p, shown, data, param, roots)
-    _require_parent_dir(p, shown, param)
+    _require_creatable(p, shown, param, None)
     _create_and_write(p, data, shown, param)
     return str(p.resolve())
 
@@ -443,8 +456,7 @@ def _write_new_file_inside(
     and is refused before anything is created. O_EXCL does not follow a
     symlink at the file's own name, so the new file cannot land elsewhere.
     """
-    _require_name_inside(p, shown, param, roots, creating=True)
-    _require_parent_dir(p, shown, param)
+    _require_creatable(p, shown, param, roots)
     try:
         dir_fd = os.open(p.parent, os.O_RDONLY | _O_DIRECTORY)
     except OSError as exc:
