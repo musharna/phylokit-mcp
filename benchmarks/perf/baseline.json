@@ -183,6 +183,7 @@
    "inference.py:_require_usable_frequencies": 1,
    "inference.py:_require_usable_rates": 1,
    "inference.py:model_moltype": 1,
+   "inputs.py:text_or_path": 1,
    "newick.py:_raw_tip_labels": 1,
    "newick.py:_raw_tip_labels.<locals>._Recorder": 1,
    "newick.py:_raw_tip_labels.<locals>._Recorder.create_edge": 9,

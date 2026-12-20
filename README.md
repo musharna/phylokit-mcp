@@ -60,8 +60,8 @@ _lowest-supported_ one in the tree.
 | `map_positions`             | Maps a residue to its alignment column, and that column to every other sequence.   |
 | `capabilities`              | piqtree and IQ-TREE versions, 215 substitution models, MAFFT version, limits.      |
 
-Tools that take FASTA or Newick also take a file path (`fasta_path`, or
-`trees_path` for two trees), read by the server; a relative path resolves
+Tools that take FASTA or Newick also take a file path (`fasta_path`,
+`newick_path` for one tree, or `trees_path` for two), read by the server; a relative path resolves
 against the server's working directory.
 
 The tests run real IQ-TREE and real MAFFT, with 23 recorded mutation checks and

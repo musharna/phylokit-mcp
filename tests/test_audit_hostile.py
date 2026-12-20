@@ -165,15 +165,6 @@ def test_a_tip_label_iqtree_cannot_read_is_a_refusal_not_a_crash(label):
     assert _simulate_tip(label) == ("refused", _tip_refusal(label))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_StillBroken,
-    reason=(
-        "simulate_alignment passes a tree with a unary node, '((a:0.1):0.1,...)', "
-        "to IQ-TREE, whose 'Redundant double-bracket' IqTreeError reaches the "
-        "caller as a masked crash"
-    ),
-)
 def test_a_tree_with_a_unary_node_is_refused_or_simulated():
     plain = _outcome(
         simulate_alignment, "((a:0.1,b:0.1):0.1,c:0.1,d:0.1);", length=10, seed=1
