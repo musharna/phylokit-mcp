@@ -150,8 +150,8 @@ run_mutant "17 MAFFT non-zero exit ignored" \
 
 run_mutant "18 missing MAFFT is a crash, not a refusal" \
 	"$SRC/msa.py" \
-	"raise MafftUnavailableError(_INSTALL_HINT)" \
-	"raise RuntimeError(_INSTALL_HINT)" \
+	"raise MafftUnavailableError(_INSTALL_HINT.format(tool=tool))" \
+	"raise RuntimeError(_INSTALL_HINT.format(tool=tool))" \
 	"tests/test_align.py"
 
 run_mutant "19 'alignment' is right-padding, MAFFT output discarded" \

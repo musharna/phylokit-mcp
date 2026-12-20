@@ -1193,12 +1193,6 @@ def test_signal_refusal_holds_for_rna_spelled_sequences():
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason="msa.py:50 _INSTALL_HINT always says 'align_sequences needs the MAFFT "
-    "binary', so map_positions(aligned=False) refuses in another tool's name",
-)
 def test_map_positions_mafft_refusal_names_map_positions(monkeypatch, tmp_path):
     """docs/INSTALL.md: map_positions on unaligned input needs MAFFT too. Its
     refusal should say so of map_positions, the tool the caller called."""

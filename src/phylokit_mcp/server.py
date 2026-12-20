@@ -939,7 +939,7 @@ def map_positions(
                 f"Unrecognised characters for {sequence_type}: {sorted(bad)[:8]}."
             )
     else:
-        seqs = msa.align(seqs, sequence_type)
+        seqs = msa.align(seqs, sequence_type, tool="map_positions")
         aligned_by = {
             "name": "MAFFT",
             "version": msa.mafft_version(),

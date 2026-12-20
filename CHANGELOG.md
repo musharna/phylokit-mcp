@@ -20,6 +20,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **`map_positions` on unaligned input, with MAFFT not installed, refuses
+  in its own name.** The refusal said "align_sequences needs the MAFFT
+  binary on PATH", naming a tool the caller never called. It now says
+  "map_positions needs the MAFFT binary on PATH"; `align_sequences`'
+  refusal is unchanged.
+
 - **Two different clades no longer share one name when a tip label holds
   `|`.** Clade names join their tips with `|`, so with taxa `a|b` and `c`
   the clade {`a|b`, `c`} and the clade {`a`, `b|c`} were both named
