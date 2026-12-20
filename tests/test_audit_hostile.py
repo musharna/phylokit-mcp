@@ -155,15 +155,6 @@ def test_a_tip_label_iqtree_cannot_read_is_a_refusal_not_a_crash(label):
     assert _simulate_tip(label) == ("refused", _tip_refusal(label))
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_StillBroken,
-    reason=(
-        "simulate_alignment passes a tree with a unary node, '((a:0.1):0.1,...)', "
-        "to IQ-TREE, whose 'Redundant double-bracket' IqTreeError reaches the "
-        "caller as a masked crash"
-    ),
-)
 def test_a_tree_with_a_unary_node_is_refused_or_simulated():
     plain = _outcome(
         simulate_alignment, "((a:0.1,b:0.1):0.1,c:0.1,d:0.1);", length=10, seed=1
@@ -236,15 +227,6 @@ def test_option_and_shell_shaped_model_strings_are_refused_before_the_engine(
     assert calls == ["JC"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_StillBroken,
-    reason=(
-        "a negative fixed rate or state frequency passes the finite-parameter "
-        "check and IQ-TREE's IqTreeError ('Negative rates found', 'State "
-        "frequency must be in [0,1]') reaches the caller as a masked crash"
-    ),
-)
 @pytest.mark.parametrize("model", ["GTR{-1,1,1,1,1}", "JC+F{-1,1,1,0}"])
 def test_a_negative_rate_or_frequency_is_refused_not_a_crash(model):
     ok = _outcome(simulate_alignment, STAR, model="GTR{1,1,1,1,1}", length=10)
@@ -338,16 +320,6 @@ def test_trees_path_reads_what_the_inline_form_reads(tmp_path, tree_a, tree_b):
 LINE_BOUNDARIES = ["\x0b", "\x0c", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_StillBroken,
-    reason=(
-        "parse_fasta splits lines with str.splitlines(), so a unicode line "
-        "boundary (U+0085, U+2028, form feed, ...) in a header's description "
-        "turns the rest of the description into sequence: map_positions "
-        "(aligned=false) reports residue 1 of 'a' as the description's 'M'"
-    ),
-)
 def test_a_unicode_line_boundary_in_a_description_is_not_sequence():
     def first_residue(header_tail: str) -> str:
         """Residue 1 of `a`, after MAFFT aligns it with an identical `b`."""

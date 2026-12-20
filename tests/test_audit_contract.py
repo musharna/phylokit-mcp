@@ -123,7 +123,7 @@ def test_input_schemas_require_exactly_the_arguments_without_a_default():
         "infer_tree": [],
         "select_substitution_model": [],
         "compare_trees": [],
-        "simulate_alignment": ["newick"],
+        "simulate_alignment": [],
         "align_sequences": [],
         "map_positions": ["aligned"],
         "capabilities": [],

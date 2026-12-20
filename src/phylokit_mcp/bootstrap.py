@@ -32,6 +32,8 @@ authoritative. The support values are the only thing distinguishing them.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
@@ -61,6 +63,23 @@ STRONG_SUPPORT = 0.95
 UFBOOT_SUPPORT = 0.95
 UFBOOT_MIN_REPLICATES = 1000
 UFBOOT_MAX_REPLICATES = 10000
+
+# Set for the length of one tool call by whoever can cancel it (the MCP server,
+# on `notifications/cancelled`): a function that says whether the call has been
+# cancelled. Unset, nothing can cancel it. The nonparametric loop is the one
+# long run of engine calls with a point between them where stopping is safe, so
+# it asks before each replicate. Without it a cancelled call went on to run
+# every remaining replicate while holding the server's engine lock, and every
+# later call, engine or not, waited for it.
+cancel_requested: ContextVar[Callable[[], bool] | None] = ContextVar(
+    "phylokit_cancel_requested", default=None
+)
+
+
+class BootstrapCancelled(Exception):
+    """The caller cancelled the call between two replicates. Not a ValueError:
+    it is not a refusal of the input, and it has no result to report."""
+
 
 NONPARAMETRIC = "nonparametric bootstrap over alignment columns"
 UFBOOT = "ultrafast bootstrap (UFBoot2, IQ-TREE), read from the ML tree"
@@ -198,7 +217,12 @@ def bootstrap_support(
 
     rng = np.random.default_rng(seed)
     pt = piqtree()
-    for _ in range(replicates):
+    cancelled = cancel_requested.get()
+    for done in range(replicates):
+        if cancelled is not None and cancelled():
+            raise BootstrapCancelled(
+                f"cancelled after {done} of {replicates} bootstrap replicates"
+            )
         # `to_cogent3` refuses an unknown moltype by name, so it runs before
         # `sequence_type_option`, which has no refusal of its own for one.
         replicate = to_cogent3(resample_columns(seqs, rng), moltype)

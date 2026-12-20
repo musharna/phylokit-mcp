@@ -31,6 +31,7 @@ from . import engine  # noqa: I001
 # and piqtree ships wheels for 3.12+ only, so this package cannot run on a
 # version where the typing_extensions backport would be required.
 import contextlib
+import contextvars
 import functools
 import inspect
 import logging
@@ -76,6 +77,7 @@ from .bootstrap import (
     UFBOOT_SUPPORT,
     WEAK_SUPPORT,
     bootstrap_support,
+    cancel_requested,
     default_replicates,
     ufboot_tree,
     validate_replicates,
@@ -230,6 +232,9 @@ class ModelResult(TypedDict):
     criteria_agree: bool
     seed: int
     alignment: AlignmentDict
+    # What a repeat can reproduce: the seed does not fix the reply (see
+    # `_MODEL_SELECTION_NOTE`), so the result says so, as infer_tree's does.
+    reproducibility: dict[str, Any]
     warnings: list[dict[str, Any]]
     # Only when `models` was given: the IQ-TREE names ranked, and any textbook
     # name (JC69, K80, HKY85) that was read as one of them.
@@ -431,6 +436,21 @@ def infer_tree(
     )
 
 
+# Measured (tests/test_audit_repro.py): the same alignment and seed under a
+# frozen and a stepping wall clock gave best_model TPM2 under one and TPM2u
+# under the other; under the real clock, 2 of 6 repeats in one process
+# differed.
+_MODEL_SELECTION_NOTE = (
+    "Not bit-exact, in any setting: ModelFinder reads the wall clock while it "
+    "fits each model, so the same request with the same seed -- repeated in "
+    "this process or sent to a fresh one -- can return log-likelihoods and "
+    "deltas that differ in the trailing digits, and, between models whose "
+    "scores are close, a different ranking or best_model. Treat models within "
+    "the indistinguishable margin as tied, and compare numbers with a "
+    "tolerance, never by string equality."
+)
+
+
 def select_substitution_model(
     fasta: str | None = None,
     criterion: str = "AIC",
@@ -449,7 +469,8 @@ def select_substitution_model(
         fasta: Aligned sequences in FASTA, nucleotide or protein as declared by
             `sequence_type`.
         criterion: "AIC", "AICc" or "BIC". BIC penalises parameters more heavily.
-        seed: Fixes the engine's search.
+        seed: Seeds the engine's search. It does not make the reply exact:
+            ModelFinder reads the wall clock, so see `reproducibility`.
         top_n: How many ranked models to return.
         sequence_type: "dna" (default) or "protein". Ranks within that molecule
             type's model set — nucleotide and protein models are not comparable.
@@ -480,12 +501,17 @@ def select_substitution_model(
         models=models,
     )
     extra = selection.pop("model_warnings", [])
+    pinned = engine.threads_pinned()
     return ModelResult(
         **selection,  # type: ignore[typeddict-item]
         alignment=stats.__dict__,
-        warnings=diagnostics.collect(
-            stats=stats, selection=selection, pinned=engine.threads_pinned()
-        )
+        reproducibility={
+            "deterministic_across_processes": False,
+            "bit_exact_on_repeat_within_process": False,
+            "threads_pinned": pinned,
+            "note": _MODEL_SELECTION_NOTE,
+        },
+        warnings=diagnostics.collect(stats=stats, selection=selection, pinned=pinned)
         + extra,
     )
 
@@ -693,8 +719,23 @@ def _refuse_unreadable_tip_labels(tips: list[str]) -> None:
         )
 
 
+def _edge_as_written(edge) -> str:
+    """An edge as the caller's Newick names it: its label, or the tips below it.
+
+    cogent3 names an unlabelled internal node itself (`edge.0`, `edge.1`, ...),
+    which is nowhere in the caller's text and may be a real tip's label too.
+    """
+    if edge.name_loaded:
+        return edge.name
+    return "(" + ",".join(sorted(edge.get_tip_names())) + ")"
+
+
 def simulate_alignment(
-    newick: str, model: str = "JC", length: int = 500, seed: int = 1
+    newick: str | None = None,
+    model: str = "JC",
+    length: int = 500,
+    seed: int = 1,
+    newick_path: str | None = None,
 ) -> SimulationResult:
     """Generate sequences along a tree you specify, so the true answer is known.
 
@@ -710,7 +751,9 @@ def simulate_alignment(
             sequence_type="protein". `alignment.moltype` says which it is.
         length: Number of sites.
         seed: Fixes the simulation.
+        newick_path: Path of a file holding the tree, instead of `newick`.
     """
+    newick = text_or_path(newick, newick_path, "newick", "newick_path")
     if not engine.is_integer(length) or not 1 <= length <= aln_mod.MAX_SITES:
         raise ValueError(
             f"length must be an integer between 1 and {aln_mod.MAX_SITES}, "
@@ -731,7 +774,9 @@ def simulate_alignment(
         )
     _refuse_unreadable_tip_labels(tips)
     missing = [
-        e.name for e in tree.get_edge_vector(include_root=False) if e.length is None
+        _edge_as_written(e)
+        for e in tree.get_edge_vector(include_root=False)
+        if e.length is None
     ]
     if missing:
         raise ValueError(
@@ -755,6 +800,12 @@ def simulate_alignment(
             "and cannot read an infinite one, so the tree returned as the true "
             "tree would not be the tree simulated."
         )
+    # A node with one child (`((a:0.1):0.05,...)`) splits nothing: the path
+    # through it is one edge, the sum of its two lengths, and IQ-TREE refuses
+    # to read it ("Redundant double-bracket", an IqTreeError masked as a
+    # crash). It is merged away here, after every length was checked as
+    # written, so IQ-TREE and `true_newick` both get the tree as merged.
+    tree.prune()
     pt = engine.piqtree()
     # Imported by name, not read as `pt.exceptions`: that attribute exists only
     # if some piqtree submodule happened to import it, and a catch that names a
@@ -925,7 +976,7 @@ def map_positions(
         # column bound, once there are columns.
         msa.validate_unaligned(seqs, sequence_type)
         positions.check_query(seqs, sequence, position, column)
-        seqs = msa.align(seqs, sequence_type)
+        seqs = msa.align(seqs, sequence_type, tool="map_positions")
         aligned_by = {
             "name": "MAFFT",
             "version": msa.mafft_version(),
@@ -1000,28 +1051,46 @@ def capabilities(include_models: bool = False) -> CapabilitiesResult:
 _ENGINE_LOCK = threading.Lock()
 
 
-def _heartbeat_interval(raw: str) -> float:
-    """`PHYLOKIT_HEARTBEAT_S` as seconds, refused at start if `join` cannot wait it.
+_DEFAULT_HEARTBEAT = "15"
 
-    `float` reads "nan", "inf" and "1e300", and `_with_heartbeat`'s
-    `worker.join(HEARTBEAT_S)` raises on each (ValueError, OverflowError) on
-    the caller's thread after the helper thread has taken the engine lock: so
-    every call failed while its engine work ran on unwatched. 0 or less, -inf
-    included, is read as given: `_with_heartbeat` sends no beats for it.
+
+def _heartbeat_interval(raw: str) -> float:
+    """`PHYLOKIT_HEARTBEAT_S` as seconds; blank means unset, as for PHYLOKIT_ROOTS.
+
+    Any number `float` reads is kept as written, "nan", "inf" and "1e300"
+    included: `_with_heartbeat` decides what each means for `join` (see
+    `_beat_wait`). Text that is not a number is refused here, by the
+    variable's name. `float`'s own error ("could not convert string to float:
+    '15s'") named only the value, and ended the server at import.
     """
-    value = float(raw)
-    if math.isnan(value) or value > threading.TIMEOUT_MAX:
+    if not raw.strip():
+        raw = _DEFAULT_HEARTBEAT
+    try:
+        return float(raw)
+    except ValueError:
         raise ValueError(
-            "PHYLOKIT_HEARTBEAT_S must be a number of seconds, at most "
-            f"{threading.TIMEOUT_MAX:.0f}, or 0 or less to send no heartbeat; "
-            f"got {raw!r}."
-        )
-    return value
+            "PHYLOKIT_HEARTBEAT_S must be a number of seconds (e.g. 15), or 0 or "
+            f"less to send no heartbeat; got {raw!r}."
+        ) from None
+
+
+def _beat_wait(interval: float) -> float | None:
+    """The timeout `_with_heartbeat` gives `join`: `interval`, or None for no beat.
+
+    `join` raises on NaN (ValueError) and past `threading.TIMEOUT_MAX`
+    (OverflowError, "inf" included), and it raised on the caller's thread
+    after the helper thread had started the call and taken the engine lock:
+    every call failed while its work ran on unwatched. None waits for the work
+    to end, so such an interval sends no beat, which is what "inf" asks for.
+    """
+    return interval if interval <= threading.TIMEOUT_MAX else None
 
 
 # Seconds between progress notifications. Well under any client idle timeout
 # worth having; the env override exists for the protocol test.
-HEARTBEAT_S = _heartbeat_interval(os.environ.get("PHYLOKIT_HEARTBEAT_S", "15"))
+HEARTBEAT_S = _heartbeat_interval(
+    os.environ.get("PHYLOKIT_HEARTBEAT_S", _DEFAULT_HEARTBEAT)
+)
 
 
 def _with_heartbeat(call, ctx: Context | None, name: str):
@@ -1050,11 +1119,12 @@ def _with_heartbeat(call, ctx: Context | None, name: str):
         except BaseException as exc:  # noqa: BLE001 - re-raised on the caller's thread
             box["error"] = exc
 
+    wait = _beat_wait(HEARTBEAT_S)
     start = time.monotonic()
     worker = threading.Thread(target=target, name=f"phylokit-{name}", daemon=True)
     worker.start()
     while True:
-        worker.join(HEARTBEAT_S)
+        worker.join(wait)
         if not worker.is_alive():
             break
         elapsed = time.monotonic() - start
@@ -1117,9 +1187,13 @@ def _surfaces_refusals(fn):
 
     @functools.wraps(fn)
     def wrapper(*args, ctx: Context | None = None, **kwargs):
+        # The call runs in this thread's context even on the heartbeat's helper
+        # thread, which a plain `threading.Thread` would start without it: that
+        # context carries `cancel_requested`, set by `_stop_when_cancelled`.
+        run = contextvars.copy_context().run
         try:
             return _with_heartbeat(
-                functools.partial(locked, *args, **kwargs), ctx, fn.__name__
+                functools.partial(run, locked, *args, **kwargs), ctx, fn.__name__
             )
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
@@ -1139,6 +1213,55 @@ def _surfaces_refusals(fn):
     return wrapper
 
 
+# How long work waits between two engine calls for a cancellation already sent
+# but still unread (see `_stop_when_cancelled`). From the end of an engine call
+# to the Event being set took 1.5 to 2.5 ms when the work did not wait, so
+# competing with it for the GIL; 10 ms is four times that. Each nonparametric
+# replicate pays it once, against 25-93 s for one replicate on the field data.
+_CANCEL_READ_S = 0.01
+
+
+async def _stop_when_cancelled(ctx, call_next):
+    """Tell a tool call's engine work to stop once the call is cancelled.
+
+    On `notifications/cancelled` the SDK cancels the request's scope, which this
+    middleware runs inside. A sync tool runs on a worker thread that scope
+    cannot interrupt: anyio waits for the thread to return. So the work is
+    handed a `cancelled()` to ask (`bootstrap.cancel_requested`), backed by an
+    Event that a watcher task in the same scope sets when cancelled. It is also
+    set once the call has returned, when nothing is left to ask.
+
+    `cancelled()` waits up to `_CANCEL_READ_S` for the Event, not just reads
+    it. IQ-TREE holds the GIL for a whole engine call, so a cancellation that
+    arrives during one sits unread in the SDK's stdin thread until the call
+    returns, and the next replicate began 0.7 ms later, before the event loop
+    had read it. Waiting releases the GIL, and returns as soon as it is set.
+    """
+    if ctx.method != "tools/call":
+        return await call_next(ctx)
+    stop = threading.Event()
+
+    def cancelled() -> bool:
+        return stop.wait(_CANCEL_READ_S)
+
+    async def watch() -> None:
+        try:
+            await anyio.sleep_forever()
+        finally:
+            stop.set()
+
+    token = cancel_requested.set(cancelled)
+    try:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(watch)
+            try:
+                return await call_next(ctx)
+            finally:
+                tg.cancel_scope.cancel()
+    finally:
+        cancel_requested.reset(token)
+
+
 def build_server() -> MCPServer:
     """Construct a fresh server.
 
@@ -1155,6 +1278,7 @@ def build_server() -> MCPServer:
     """
     # `version` defaults to "" in MCPServer, which is what serverInfo carried.
     mcp = MCPServer("phylokit-mcp", version=__version__, instructions=INSTRUCTIONS)
+    mcp.middleware.append(_stop_when_cancelled)
     mcp.tool(
         title="Infer a phylogenetic tree with bootstrap support",
         annotations=_READ_ONLY,
@@ -1277,6 +1401,10 @@ def _serving_as_a_process() -> typing.Iterator[None]:
       length of every engine call, so a line logged meanwhile for another
       call (a schema rejection, which does not wait for `_ENGINE_LOCK`) was
       lost. The stdio transport escapes the same swap of fd 1 the same way.
+      #217 needed this half first: its wait between replicates moved most of
+      the event loop's logging out of the engine's window, so the test
+      pinning this bug passed by chance on CI while still losing about 1
+      line in 80 on other hosts.
     """
     with open(
         os.dup(2),

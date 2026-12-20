@@ -57,8 +57,21 @@ def canonical_splits(tree, tip_names: Iterable[str]) -> set[Split]:
 
 
 def format_split(split: Split) -> str:
-    """A stable, sorted, human-readable name for a clade."""
-    return "|".join(sorted(split))
+    """A stable, sorted, human-readable name for a clade.
+
+    `|` separates the tip names, so a name holding `|` (or the quote that
+    marks such a name) is written in single quotes, an inner `'` doubled, as
+    Newick quotes a label; every other name is written as is. Each token then
+    either holds no `|` or `'`, or is quoted, so distinct clades get distinct
+    names. A list comprehension, not a call per name: it runs once per tip of
+    every clade the server names.
+    """
+    return "|".join(
+        [
+            "'" + name.replace("'", "''") + "'" if "|" in name or "'" in name else name
+            for name in sorted(split)
+        ]
+    )
 
 
 def robinson_foulds(splits_a: set[Split], splits_b: set[Split]) -> int:
@@ -108,11 +121,17 @@ def splits_to_newick(tip_names: Iterable[str], splits: set[Split]) -> str:
         children[parent].append(s)
         children[s] = []
 
-    def render(node: Split) -> str:
+    from cogent3.core.tree import PhyloNode
+
+    def build(node: Split) -> PhyloNode:
         kids = children[node]
         covered = frozenset().union(*kids) if kids else frozenset()
-        parts = [render(k) for k in sorted(kids, key=format_split)]
-        parts += sorted(node - covered)
-        return "(" + ",".join(parts) + ")"
+        parts = [build(k) for k in sorted(kids, key=format_split)]
+        parts += [PhyloNode(name) for name in sorted(node - covered)]
+        # An internal node's name is not written (`with_node_names=False`).
+        return PhyloNode("", children=parts)
 
-    return render(tips) + ";"
+    # cogent3's writer, as `newick` and `newick_topology` use: it quotes a
+    # label holding `_`, `'`, `(` and the like, which bare would read back as
+    # a different taxon (Newick reads an unquoted `_` as a blank).
+    return build(tips).get_newick()

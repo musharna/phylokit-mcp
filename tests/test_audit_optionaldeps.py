@@ -33,9 +33,9 @@ from phylokit_mcp.inputs import InputFileError
 from phylokit_mcp.server import build_server
 
 # Written out, not imported: a test that read the module's constant would
-# agree with any text it held.
+# agree with any text it held. The refusal names the tool that was called.
 MAFFT_HINT = (
-    "align_sequences needs the MAFFT binary on PATH and it was not found. "
+    "map_positions needs the MAFFT binary on PATH and it was not found. "
     "Install it with `apt install mafft`, `brew install mafft` or "
     "`conda install -c bioconda mafft`, then restart the server. The tree tools "
     "do not need it and keep working without it."

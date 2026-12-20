@@ -28,6 +28,21 @@ _INFORMATIVE_STATES = {
     "protein": set("ACDEFGHIKLMNPQRSTVWY"),
 }
 _NAME_OK = re.compile(r"^[A-Za-z0-9_.\-]+\Z")
+# Characters IQ-TREE reads as "no state here", per molecule type, as cogent3
+# stores them (upper case, DNA U already T). A row made only of these gives the
+# engine a taxon it cannot place, and it refuses the whole alignment with
+# "Some sequences (see above) are problematic", naming the row only in log
+# output the server discards. Measured on IQ-TREE, not taken from cogent3: for
+# protein it also reads `U` (selenocysteine, a cogent3 state) as unknown.
+# Partial ambiguity codes (DNA R, Y, ...; protein B, Z) are data to it.
+_NO_DATA_STATES = {
+    "dna": frozenset("-?N"),
+    "protein": frozenset("-?XU"),
+}
+# FASTA lines end at LF, CRLF or CR. `str.splitlines` also ends one at \v, \f,
+# \x1c-\x1e, U+0085, U+2028 and U+2029, which can sit in a header's free-text
+# description; split there, the rest of the description became residues.
+_LINE_BREAK = re.compile(r"\r\n|\r|\n")
 # Every character cogent3 accepts is ASCII, so a few hundred entries hold all
 # the hits. Unbounded, the cache kept one entry per distinct character any
 # caller ever sent: about a million per molecule type, never released.
@@ -131,7 +146,7 @@ def parse_fasta(text: str) -> dict[str, str]:
     seqs: dict[str, str] = {}
     name: str | None = None
     chunks: list[str] = []
-    for raw in text.splitlines():
+    for raw in _LINE_BREAK.split(text):
         line = raw.strip()
         if not line:
             continue
@@ -219,6 +234,24 @@ def validate(seqs: dict[str, str], moltype: str = "dna") -> None:
         raise AlignmentError(
             f"Unrecognised characters for {moltype}: {sorted(bad)[:8]}.{hint}"
             f"{stop_codon_hint(bad)}"
+        )
+
+    no_data = _NO_DATA_STATES[moltype]
+    empty = sorted(
+        [
+            nm
+            for nm, s in _as_engine_reads(seqs, moltype).items()
+            if no_data.issuperset(s)
+        ]
+    )
+    if empty:
+        shown = ", ".join(repr(nm) for nm in empty[:8])
+        more = f" and {len(empty) - 8} more" if len(empty) > 8 else ""
+        raise AlignmentError(
+            f"No residues in {shown}{more}: every site of the row is a gap or a "
+            f"character the engine reads as unknown ({', '.join(sorted(no_data))} "
+            f"for {moltype}). The engine cannot place a taxon with no data and "
+            "refuses the whole alignment; remove the row or supply its sequence."
         )
 
 
