@@ -30,11 +30,15 @@ from . import engine  # noqa: I001
 # stdlib TypedDict is safe here: pydantic only rejects it under Python < 3.12,
 # and piqtree ships wheels for 3.12+ only, so this package cannot run on a
 # version where the typing_extensions backport would be required.
+import contextlib
+import contextvars
 import functools
 import inspect
+import logging
 import math
 import os
 import re
+import sys
 import threading
 import time
 import typing
@@ -70,6 +74,7 @@ from .bootstrap import (
     UFBOOT_SUPPORT,
     WEAK_SUPPORT,
     bootstrap_support,
+    cancel_requested,
     default_replicates,
     ufboot_tree,
     validate_replicates,
@@ -1150,9 +1155,13 @@ def _surfaces_refusals(fn):
 
     @functools.wraps(fn)
     def wrapper(*args, ctx: Context | None = None, **kwargs):
+        # The call runs in this thread's context even on the heartbeat's helper
+        # thread, which a plain `threading.Thread` would start without it: that
+        # context carries `cancel_requested`, set by `_stop_when_cancelled`.
+        run = contextvars.copy_context().run
         try:
             return _with_heartbeat(
-                functools.partial(locked, *args, **kwargs), ctx, fn.__name__
+                functools.partial(run, locked, *args, **kwargs), ctx, fn.__name__
             )
         except ValueError as exc:
             raise ToolError(str(exc)) from exc
@@ -1172,6 +1181,55 @@ def _surfaces_refusals(fn):
     return wrapper
 
 
+# How long work waits between two engine calls for a cancellation already sent
+# but still unread (see `_stop_when_cancelled`). From the end of an engine call
+# to the Event being set took 1.5 to 2.5 ms when the work did not wait, so
+# competing with it for the GIL; 10 ms is four times that. Each nonparametric
+# replicate pays it once, against 25-93 s for one replicate on the field data.
+_CANCEL_READ_S = 0.01
+
+
+async def _stop_when_cancelled(ctx, call_next):
+    """Tell a tool call's engine work to stop once the call is cancelled.
+
+    On `notifications/cancelled` the SDK cancels the request's scope, which this
+    middleware runs inside. A sync tool runs on a worker thread that scope
+    cannot interrupt: anyio waits for the thread to return. So the work is
+    handed a `cancelled()` to ask (`bootstrap.cancel_requested`), backed by an
+    Event that a watcher task in the same scope sets when cancelled. It is also
+    set once the call has returned, when nothing is left to ask.
+
+    `cancelled()` waits up to `_CANCEL_READ_S` for the Event, not just reads
+    it. IQ-TREE holds the GIL for a whole engine call, so a cancellation that
+    arrives during one sits unread in the SDK's stdin thread until the call
+    returns, and the next replicate began 0.7 ms later, before the event loop
+    had read it. Waiting releases the GIL, and returns as soon as it is set.
+    """
+    if ctx.method != "tools/call":
+        return await call_next(ctx)
+    stop = threading.Event()
+
+    def cancelled() -> bool:
+        return stop.wait(_CANCEL_READ_S)
+
+    async def watch() -> None:
+        try:
+            await anyio.sleep_forever()
+        finally:
+            stop.set()
+
+    token = cancel_requested.set(cancelled)
+    try:
+        async with anyio.create_task_group() as tg:
+            tg.start_soon(watch)
+            try:
+                return await call_next(ctx)
+            finally:
+                tg.cancel_scope.cancel()
+    finally:
+        cancel_requested.reset(token)
+
+
 def build_server() -> MCPServer:
     """Construct a fresh server.
 
@@ -1188,6 +1246,7 @@ def build_server() -> MCPServer:
     """
     # `version` defaults to "" in MCPServer, which is what serverInfo carried.
     mcp = MCPServer("phylokit-mcp", version=__version__, instructions=INSTRUCTIONS)
+    mcp.middleware.append(_stop_when_cancelled)
     mcp.tool(
         title="Infer a phylogenetic tree with bootstrap support",
         annotations=_READ_ONLY,
@@ -1256,7 +1315,53 @@ def main() -> None:
     args = parser.parse_args()
     if args.root:
         set_roots(args.root)
-    build_server().run()
+    mcp = build_server()
+    with _serving_as_a_process():
+        mcp.run()
+
+
+@contextlib.contextmanager
+def _serving_as_a_process() -> typing.Iterator[None]:
+    """What the stdio server needs from its process, undone on return.
+
+    The log handlers the SDK pointed at stderr write to a private duplicate of
+    fd 2. piqtree points fd 2 itself at /dev/null for the length of every
+    engine call, so a line logged meanwhile for another call (a schema
+    rejection, which does not wait for `_ENGINE_LOCK`) was lost. The stdio
+    transport escapes the same swap of fd 1 the same way.
+
+    The same fix, with signal handling besides, is in #218; this is its
+    logging half, which #217 needs because its wait between replicates moved
+    most of the event loop's logging out of the engine's window, so the test
+    pinning this bug passed by chance on CI while still losing about 1 line
+    in 80 on other hosts.
+    """
+    with open(
+        os.dup(2),
+        "w",
+        encoding=sys.stderr.encoding or "utf-8",
+        errors="backslashreplace",
+        buffering=1,
+    ) as stream:
+        undo: list[typing.Callable[[], object]] = []
+        for handler in logging.getLogger().handlers:
+            # The SDK installs rich's RichHandler, whose console writes to
+            # sys.stderr, or without rich a StreamHandler on sys.stderr.
+            console = getattr(handler, "console", None)
+            if console is not None and console.file is sys.stderr:
+                console.file = stream
+                undo.append(functools.partial(setattr, console, "file", None))
+            elif (
+                isinstance(handler, logging.StreamHandler)
+                and handler.stream is sys.stderr
+            ):
+                handler.setStream(stream)
+                undo.append(functools.partial(handler.setStream, sys.stderr))
+        try:
+            yield
+        finally:
+            for step in reversed(undo):
+                step()
 
 
 # `python -m phylokit_mcp.server` must work, not just the console script — it is

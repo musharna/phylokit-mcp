@@ -313,6 +313,10 @@ def test_retries_past_the_cap_never_pile_up_aligner_stages(monkeypatch, tmp_path
     seqs = parse_fasta(UNALIGNED)
 
     stages: list[int] = []
+    # Pids already seen dead are never signalled: the number can be reused by
+    # then. On CI one was, by something `kill` could not reach (ProcessLookupError
+    # after `_alive` read its /proc entry), failing a run whose checks had passed.
+    seen_dead: set[int] = set()
     try:
         with monkeypatch.context() as m:
             m.setenv("PATH", str(stand_in.parent) + os.pathsep + os.environ["PATH"])
@@ -331,11 +335,12 @@ def test_retries_past_the_cap_never_pile_up_aligner_stages(monkeypatch, tmp_path
                     f"after attempt {attempt}, aligner stages still running: "
                     f"{[p for p in stages if _alive(p)]}"
                 )
+                seen_dead.update(stages)
                 assert os.listdir(temp_root) == [], "the attempt left files behind"
         assert sorted(os.listdir(log)) == ["stage-0", "stage-1", "stage-2"]
     finally:
         for pid in stages:
-            if _alive(pid):
+            if pid not in seen_dead and _alive(pid):
                 os.kill(pid, signal.SIGKILL)
 
     # Positive control: the real binary, under the same 1 s cap and temp root,

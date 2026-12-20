@@ -465,13 +465,6 @@ def _progress_or_reply(token: str, rid: int):
     return pred
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "a cancelled infer_tree runs every remaining bootstrap replicate under "
-        "_ENGINE_LOCK, so the next call waits for the whole cancelled run"
-    ),
-)
 def test_a_cancelled_infer_tree_stops_and_frees_the_server(fasta_easy, tmp_path):
     """MCP's `notifications/cancelled` says the receiver SHOULD stop
     processing. At 89 taxa a 100-replicate bootstrap is over an hour
