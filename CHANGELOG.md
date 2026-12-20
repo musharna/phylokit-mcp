@@ -20,6 +20,22 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **Two different clades no longer share one name when a tip label holds
+  `|`.** Clade names join their tips with `|`, so with taxa `a|b` and `c`
+  the clade {`a|b`, `c`} and the clade {`a`, `b|c`} were both named
+  `a|b|c`. `compare_trees` listed that one name in both `only_in_a` and
+  `only_in_b`, and `infer_tree` could write one clade's support onto
+  another's node in `newick_with_support`. A tip name holding `|` or `'`
+  is now written in single quotes inside a clade name (`'a|b'|c`), an inner
+  `'` doubled; every other name is written as before.
+
+- **`newick_supported` quotes tip labels as `newick` does.** It was written
+  by hand with every label bare, so a tip `a_b` (which `newick` and
+  `newick_topology` write as `'a_b'`) read back as `a b` under Newick's
+  underscore-is-blank rule, and a label holding `(`, `,` or `:` broke the
+  tree. It is now written by cogent3's own Newick writer, the one behind
+  `newick`. Trees whose labels need no quoting are unchanged.
+
 - **A root written `~/data` means the home directory's `data`, and a blank
   `--root ''` no longer opens the whole filesystem.** Roots set with `--root`
   or `PHYLOKIT_ROOTS` were not tilde-expanded, though tool paths are: from a
