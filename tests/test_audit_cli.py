@@ -367,11 +367,6 @@ def test_a_root_spelled_with_a_tilde_means_the_home_directory(tmp_path, how):
 # --- interrupt -----------------------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Ctrl-C (SIGINT) does not stop an idle server: it runs on until stdin "
-    "closes, then prints a KeyboardInterrupt traceback",
-)
 def test_ctrl_c_stops_an_idle_server_without_a_traceback(tmp_path):
     """mcp's stdio transport reads stdin in a worker thread; SIGINT cancels the
     event loop, which then waits on that blocked read. Measured: two SIGINTs

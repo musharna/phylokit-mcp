@@ -251,20 +251,7 @@ def test_simulate_alignment_rows_are_the_true_trees_tips_for_plain_labels():
     [
         "'p,q'",
         "'x[y]'",
-        pytest.param(
-            "'x''y'",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason=(
-                    "simulate_alignment passes quoted Newick labels to IQ-TREE, "
-                    "which reads a quote as '_': 'x''y' is simulated as x_y "
-                    "while true_newick reports x'y. #161 refuses only labels "
-                    "IQ-TREE cannot read or would merge; a lone renamed label "
-                    "is left for the owner's decision"
-                ),
-            ),
-        ),
+        "'x''y'",
     ],
 )
 def test_simulate_alignment_rows_match_true_newick_for_quoted_labels(label):

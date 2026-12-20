@@ -1090,12 +1090,6 @@ def test_simulate_refuses_or_simulates_a_tree_with_a_one_child_node():
     assert sorted(parse_fasta(out["fasta"])) == ["a", "b", "c", "d"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AlignmentError,
-    reason="simulate_alignment keeps a '|' in a tip label, which infer_tree's "
-    "name check refuses, so the output cannot be fed back in as documented",
-)
 def test_a_simulated_alignment_with_a_pipe_tip_can_be_fed_back_in():
     """CHANGELOG 0.5.1 and LESSONS 2026-09-22 (`ready_for_infer_tree`) class:
     simulate_alignment's output is to be "fed straight back in"; main now
