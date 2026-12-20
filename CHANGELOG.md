@@ -6,7 +6,128 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- **`simulate_alignment(newick_path=...)` reads the tree from a file**, as
+  every other tool that takes FASTA or Newick already took a path. `--root`
+  confines it like `fasta_path` and `trees_path`.
+
+- **`select_substitution_model` replies carry `reproducibility`.** ModelFinder
+  reads the wall clock, so the same alignment and seed can return different
+  trailing digits and, between close models, a different `best_model` (TPM2
+  and TPM2u, measured). The `seed` argument said it fixed the search; the
+  reply now says it does not, as `infer_tree`'s does.
+
 ### Fixed
+
+- **A cancelled `infer_tree` stops at the next bootstrap replicate and frees
+  the server.** MCP's `notifications/cancelled` cancelled the request, but
+  the nonparametric bootstrap ran on a worker thread that cancellation could
+  not reach, and its loop never checked. The call went on to run every
+  remaining replicate under the engine lock, and every later call queued
+  behind it, `compare_trees` included: on the test alignment, 199 more
+  engine calls after a cancel at replicate 22 of 200. Now the replicate
+  already inside IQ-TREE finishes and none starts after it. A replicate
+  waits up to 10 ms, once, for a cancellation that has arrived but is not
+  yet read; a call nobody cancels pays that per replicate.
+
+- **A line the server logs while another call is inside the engine reaches
+  stderr.** piqtree points fd 2 at `/dev/null` for the length of every engine
+  call, and the SDK's log handler wrote to fd 2, so a schema rejection or a
+  refusal logged meanwhile was lost. The handlers now write to a private
+  duplicate of fd 2, as the stdio transport already does for fd 1.
+
+- **`map_positions` on unaligned input, with MAFFT not installed, refuses
+  in its own name.** The refusal said "align_sequences needs the MAFFT
+  binary on PATH", naming a tool the caller never called. It now says
+  "map_positions needs the MAFFT binary on PATH"; `align_sequences`'
+  refusal is unchanged.
+
+- **Two different clades no longer share one name when a tip label holds
+  `|`.** Clade names join their tips with `|`, so with taxa `a|b` and `c`
+  the clade {`a|b`, `c`} and the clade {`a`, `b|c`} were both named
+  `a|b|c`. `compare_trees` listed that one name in both `only_in_a` and
+  `only_in_b`, and `infer_tree` could write one clade's support onto
+  another's node in `newick_with_support`. A tip name holding `|` or `'`
+  is now written in single quotes inside a clade name (`'a|b'|c`), an inner
+  `'` doubled; every other name is written as before.
+
+- **`newick_supported` quotes tip labels as `newick` does.** It was written
+  by hand with every label bare, so a tip `a_b` (which `newick` and
+  `newick_topology` write as `'a_b'`) read back as `a b` under Newick's
+  underscore-is-blank rule, and a label holding `(`, `,` or `:` broke the
+  tree. It is now written by cogent3's own Newick writer, the one behind
+  `newick`. Trees whose labels need no quoting are unchanged.
+
+- **A root written `~/data` means the home directory's `data`, and a blank
+  `--root ''` no longer opens the whole filesystem.** Roots set with `--root`
+  or `PHYLOKIT_ROOTS` were not tilde-expanded, though tool paths are: from a
+  client's JSON config, where no shell expands `~`, the root became
+  `<cwd>/~/data` and every file under `~/data` was refused. And `--root ''`
+  (a client config's `"--root", "${DATA}"` with `DATA` unset) was resolved
+  to the server's working directory, which is `/` under many clients, so it
+  confined nothing. Both sources are now resolved alike: `~` is expanded and
+  a blank entry is dropped, so `--root ''` names no root and refuses every
+  path, as a `PHYLOKIT_ROOTS` of only separators already did. A wholly blank
+  or unset `PHYLOKIT_ROOTS` still means no policy.
+
+- **A header's description no longer becomes residues when it holds a
+  Unicode line boundary.** The FASTA reader split lines with
+  `str.splitlines`, which also ends a line at vertical tab, form feed,
+  `\x1c`-`\x1e`, U+0085, U+2028 and U+2029. Text pasted from a word
+  processor or web page into a header (`>a sampled at<U+2028>GATTACA`) was
+  cut there, and the rest of the description was prepended to the sequence:
+  silently, when it was made of residue letters. Lines now end only at LF,
+  CRLF or CR, so every tool reads such a header as one line.
+
+- **A row with no residues is refused by name.** A row made only of gaps
+  and missing data (`-`, `?`, `N` for DNA; `-`, `?`, `X`, `U` for protein,
+  where IQ-TREE reads `U` as unknown) passed the input checks, and IQ-TREE
+  then refused the whole alignment with "Some sequences (see above) are
+  problematic", which named no row and reached an MCP caller as the bare
+  line `Error executing tool infer_tree`. `infer_tree` and
+  `select_substitution_model` now refuse it as an input error naming each
+  such row, and `align_sequences` reports `ready_for_infer_tree: false` for
+  one.
+
+- **`simulate_alignment` simulates a tree with a one-child node.** A Newick
+  node with a single child (`((a:0.1):0.05,b:0.1,...)`) was passed to IQ-TREE,
+  which refused it ("Redundant double-bracket"), and the caller saw a bare
+  crash. The node is merged into its child's edge (lengths summed) before
+  simulating, and `true_newick` is the tree as merged.
+
+- **`simulate_alignment`'s missing-branch-length refusal names edges as the
+  caller wrote them.** An unlabelled internal edge was named `edge.0`,
+  cogent3's own name, which is nowhere in the caller's Newick; it is now named
+  by the tips below it, e.g. `(A,B)`.
+
+- **`infer_tree` accepts the `+ASC` model that `select_substitution_model`
+  names best.** On an alignment of variable sites only (a SNP alignment),
+  ModelFinder adds IQ-TREE's ascertainment-bias correction to every model,
+  so the selected model was e.g. `HKY+ASC`. piqtree's model parser has no
+  such component, and `infer_tree` refused the selected model with
+  "contains unexpected component". `+ASC` now reaches IQ-TREE and is fitted.
+  On an alignment with invariant sites, IQ-TREE refuses `+ASC`, and that
+  refusal now names the model and the fix (drop `+ASC` or remove the
+  invariant sites) instead of surfacing as a crash.
+
+- **Fixed substitution rates and state frequencies are checked as IQ-TREE
+  reads them, before the engine runs.** Only non-finite values were refused
+  before. Fixed values that IQ-TREE then refused or could not fit surfaced as
+  a bare "Error executing tool", and some killed the server process.
+  `infer_tree` and `simulate_alignment` now refuse, naming the model:
+  - a rate count the model does not take (`GTR{1,2}`: GTR takes 5 rates, or
+    6 to fix the G-T reference rate too);
+  - a rate that is not a number (`HKY{1,x}`, `GTR{}`), which used to be
+    refused as "could not convert string to float" with no model named;
+  - a negative rate (`HKY{-2}`);
+  - rates that leave some bases unable to exchange with the others, counting
+    a rate under 1e-8 of the fastest as no link. IQ-TREE's likelihood
+    underflowed on `GTR{0,0,0,0,0}` and `GTR{1e15,1,1,1,1}`, and
+    `GTR{0,0,0,0,0,0}`, `JC{0}` and `GTR{1e14,1,1,1,1}` aborted the server
+    process;
+  - state frequencies that are negative, sum to 0, or do not match the
+    model's state count (4 for DNA, 20 for protein).
 
 - **A tab or other control character inside a sequence is refused instead
   of being read as a residue.** The character check asked cogent3's
@@ -84,9 +205,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   retrying it was refused because `out_path` already existed.
 
 - **`PHYLOKIT_HEARTBEAT_S` set to `nan`, `inf` or a value above Python's
-  thread-wait limit is refused when the server starts.** The server started,
-  and then every tool call failed while its engine work went on running.
-  Values of 0 or less still turn the heartbeat off.
+  thread-wait limit sends no heartbeat, and every call is answered.** Before,
+  the server started and then every tool call failed while its engine work
+  went on running. Values of 0 or less still turn the heartbeat off. A blank
+  value means unset (15 s), as a blank `PHYLOKIT_ROOTS` does, and text that is
+  not a number (`15s`) is refused at start by the variable's name; both ended
+  the server with `could not convert string to float`, naming nothing.
 
 - **Path arguments work when the server's working directory has been
   deleted.** Every `fasta_path`, `trees_path` and `out_path`, absolute ones

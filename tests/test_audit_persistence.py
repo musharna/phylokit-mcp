@@ -218,13 +218,6 @@ def test_align_sequences_that_fails_writes_no_out_path_file(tmp_path, monkeypatc
     assert not bad.exists()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "alignment.py:91 splits FASTA on str.splitlines(), which also breaks at "
-        "U+2028/U+0085/\\f/\\v, so header text after one is read as residues"
-    ),
-)
 def test_a_line_separator_inside_a_header_does_not_add_residues(tmp_path):
     """A FASTA line ends at LF, CRLF or CR. `str.splitlines` also ends one at
     U+2028, U+2029, U+0085 (NEL), \\v, \\f and \\x1c-\\x1e. A description that

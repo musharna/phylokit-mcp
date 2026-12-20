@@ -19,6 +19,14 @@ open:
 The roots are resolved once, when they are set or when the environment
 variable is first read with a given value. A policy re-resolved on every call
 can itself be re-pointed between the two checks.
+
+Both sources are resolved the same way, by `_resolve`. A root is often written
+in a client's JSON config, where no shell expands `~` or drops an empty
+`${DATA}`: so `~` is expanded, as it is in a tool's path argument, and a blank
+entry names no root. Blank entries are dropped, never read as the working
+directory (`/` under many clients, which would admit every path); a source
+that names no root at all confines to nothing. The one exception is a wholly
+blank or unset `PHYLOKIT_ROOTS`, which means no policy.
 """
 
 from __future__ import annotations
@@ -31,10 +39,15 @@ _roots: list[str] | None = None
 _env_snapshot: tuple[str, list[str]] | None = None
 
 
+def _resolve(entries: list[str]) -> list[str]:
+    """Each non-blank entry, `~` expanded, as a real path."""
+    return [os.path.realpath(os.path.expanduser(r)) for r in entries if r.strip()]
+
+
 def set_roots(roots: list[str] | None) -> None:
     """Set the roots, overriding the environment; None goes back to it."""
     global _roots
-    _roots = None if roots is None else [os.path.realpath(r) for r in roots]
+    _roots = None if roots is None else _resolve(roots)
 
 
 def configured_roots() -> list[str] | None:
@@ -46,10 +59,7 @@ def configured_roots() -> list[str] | None:
     if raw is None or not raw.strip():
         return None
     if _env_snapshot is None or _env_snapshot[0] != raw:
-        _env_snapshot = (
-            raw,
-            [os.path.realpath(r) for r in raw.split(os.pathsep) if r.strip()],
-        )
+        _env_snapshot = (raw, _resolve(raw.split(os.pathsep)))
     return list(_env_snapshot[1])
 
 
