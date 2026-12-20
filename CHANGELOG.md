@@ -20,6 +20,34 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **Over MCP, an argument reaches the tool as the client sent it.**
+  pydantic's lax mode read JSON `true` as the integer 1, so
+  `simulate_alignment(length=true)` simulated one site, `seed=true` ran
+  seed 1 and `map_positions(position=true)` answered for residue 1, though
+  each schema says `integer` and the same call made directly is refused. The
+  bool now reaches the tool's own check, which refuses it by name
+  (`got True`). And the SDK JSON-decoded a string given for a `str | None`
+  argument, so `"null"` was read as absent: a row named `null` could not be
+  addressed, and `fasta_path="null"` was refused as if no input were given.
+  The published input schemas are unchanged.
+
+- **Every queued call sends progress, not only the first 40.** A sync tool
+  ran its heartbeat on anyio's shared worker pool, which lends 40 threads at
+  once, so with the engine busy the 41st and later calls of a turn waited
+  for a thread silently, and a client with an idle timeout could abort them.
+  A call waiting for a thread now sends progress from the event loop, and
+  hands over to its thread's heartbeat when it starts, with values that keep
+  rising. The pool's cap of 40 threads is kept, so a burst of calls does not
+  cost a thread each.
+
+- **`newick_with_support` no longer rounds a label across a support line.**
+  Support was written to two places, so a clade in 699 of 1000 replicates
+  (0.699) was labelled `0.70` and one at 0.949 `0.95`, on the line, while
+  `n_supported`, `newick_supported` and the advisory counted it below. Each
+  label is now the support itself, to at least two places and as many more
+  as it needs (`0.699`, `0.914`); a value with two places is written as
+  before (`0.70`, `1.00`).
+
 - **`simulate_alignment` names every sequence as its tip, in a name
   `infer_tree` takes, or refuses the label.** A label IQ-TREE renames on its
   own (`x>y`, or a quoted `'x''y'`, simulated as `x_y`) came back as FASTA

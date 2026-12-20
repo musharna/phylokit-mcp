@@ -608,11 +608,6 @@ def test_trees_path_reads_a_quoted_semicolon_like_the_inline_call(tmp_path):
     assert got == inline
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="over MCP a JSON true for simulate_alignment's length is coerced to 1 before is_integer can refuse it",
-)
 def test_a_boolean_length_is_refused_over_mcp_as_it_is_directly():
     """`engine.is_integer` refuses True (LESSONS 2026-12-08: "`True` was a
     length of 1"), and that lesson says the MCP schema already types these
@@ -632,11 +627,6 @@ def test_a_boolean_length_is_refused_over_mcp_as_it_is_directly():
     assert "got True" in got
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason="map_positions takes position=True as residue 1: positions.map_column checks isinstance(int), and MCP coerces true to 1",
-)
 def test_a_boolean_position_is_refused_not_read_as_residue_one():
     """`positions.map_column` checks `isinstance(position, int)`, which True
     passes, where every count check in engine.py uses `is_integer` to refuse
