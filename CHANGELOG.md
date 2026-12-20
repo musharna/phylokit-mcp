@@ -35,8 +35,10 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
   ran its heartbeat on anyio's shared worker pool, which lends 40 threads at
   once, so with the engine busy the 41st and later calls of a turn waited
   for a thread silently, and a client with an idle timeout could abort them.
-  Each call now runs on a worker thread of its own and waits on the engine
-  lock, where its heartbeat covers it.
+  A call waiting for a thread now sends progress from the event loop, and
+  hands over to its thread's heartbeat when it starts, with values that keep
+  rising. The pool's cap of 40 threads is kept, so a burst of calls does not
+  cost a thread each.
 
 - **`newick_with_support` no longer rounds a label across a support line.**
   Support was written to two places, so a clade in 699 of 1000 replicates

@@ -57,9 +57,11 @@ def test_every_registered_tool_passes_through_the_refusal_boundary():
         or getattr(getattr(t.fn, "__wrapped__", None), "__code__", None) is not expected
     )
     assert not unguarded, (
-        f"{unguarded} are registered without _surfaces_refusals, so a refusal "
-        "from them reaches the model as `Error executing tool <name>` with the "
-        "reason dropped. Wrap them where they are registered in build_server()."
+        f"{unguarded} are not registered as _as_tool(fn), the coroutine that "
+        "runs fn through _surfaces_refusals: without the boundary a refusal "
+        "reaches the model as `Error executing tool <name>` with the reason "
+        "dropped, and without _as_tool a call queued for a worker thread sends "
+        "no progress. Register them as _as_tool(fn) in build_server()."
     )
 
 

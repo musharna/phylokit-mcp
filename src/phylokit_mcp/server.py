@@ -5,9 +5,9 @@ piqtree loads, and IQ-TREE reads that variable when its thread pool initialises.
 Import order here is load-bearing, not incidental.
 
 Tools are synchronous, and they run one at a time under `_ENGINE_LOCK`.
-Each call runs in a worker thread of its own (`anyio.to_thread`, see
-`_as_tool`), so calls a client sends together run concurrently unless
-something stops them, and
+Each call runs in a worker thread (`anyio.to_thread`, see `_as_tool`), so
+calls a client sends together run concurrently unless something stops them,
+and
 piqtree's engine wrapper changes process-global state for the length of a call:
 it chdirs into a temporary directory it then deletes, and points file
 descriptors 1 and 2 at /dev/null. Interleaved, two calls left the process in a
@@ -1104,6 +1104,15 @@ HEARTBEAT_S = _heartbeat_interval(
 )
 
 
+# When a tool call began, set by `_as_tool` before the call waits for a worker
+# thread, so that `_with_heartbeat` counts its elapsed seconds from there: the
+# beats sent while the call waited and those sent once it runs then rise as one
+# sequence, as the protocol requires of a progress token's values.
+_CALL_STARTED: contextvars.ContextVar[float | None] = contextvars.ContextVar(
+    "phylokit_call_started", default=None
+)
+
+
 def _with_heartbeat(call, ctx: Context | None, name: str):
     """Run `call`, sending progress every HEARTBEAT_S until it returns.
 
@@ -1131,7 +1140,9 @@ def _with_heartbeat(call, ctx: Context | None, name: str):
             box["error"] = exc
 
     wait = _beat_wait(HEARTBEAT_S)
-    start = time.monotonic()
+    start = _CALL_STARTED.get()
+    if start is None:
+        start = time.monotonic()
     worker = threading.Thread(target=target, name=f"phylokit-{name}", daemon=True)
     worker.start()
     while True:
@@ -1270,25 +1281,98 @@ def _as_sent(annotation):
 def _as_tool(fn):
     """The coroutine `build_server` registers for the tool function `fn`.
 
-    It runs `_surfaces_refusals(fn)` on a worker thread of its own. MCPServer
-    runs a SYNC tool on anyio's shared worker pool, which lends 40 threads at
-    once, and `_with_heartbeat` ran on that thread: with the engine busy, the
-    41st and later calls of a turn queued for a thread with nothing to send
-    their progress, silent for as long as the call ahead of them ran, and a
-    client with an idle timeout aborted them. A limiter per call means every
-    call starts at once and waits on `_ENGINE_LOCK`, the one queue there is,
-    where its heartbeat covers it. Cancellation is as for a sync tool: the
-    call is not abandoned while its thread runs.
+    It runs `_surfaces_refusals(fn)` on anyio's shared worker pool, as
+    MCPServer runs a sync tool, and covers the wait for a thread itself.
+    `_with_heartbeat` beats from the call's worker thread, and the pool lends
+    40 threads at once: with the engine busy, the 41st and later calls of a
+    turn queued for a thread with nothing to send their progress, silent for
+    as long as the call ahead of them ran, and a client with an idle timeout
+    aborted them. A queued call now beats from the event loop, a coroutine
+    holding no thread, until its thread starts and `_with_heartbeat` takes
+    over, counting from the same start (`_CALL_STARTED`). The pool's cap stays:
+    a burst of calls costs 40 threads (and their helpers) at most, not one
+    each. Cancellation is as for a sync tool: a call still queued is dropped,
+    and one whose thread runs is not abandoned.
+
+    A heartbeat that fails while the call is queued fails the call, which then
+    never runs: its thread, if it has started, returns before the work.
 
     Its signature is the tool's, with `_as_sent` applied, so the argument model
     the SDK builds from it hands the tool each argument as the client sent it.
     """
     guarded = _surfaces_refusals(fn)
+    name = fn.__name__
 
     async def tool(**kwargs):
-        return await anyio.to_thread.run_sync(
-            functools.partial(guarded, **kwargs), limiter=anyio.CapacityLimiter(1)
-        )
+        ctx = kwargs.get("ctx")
+        work = functools.partial(guarded, **kwargs)
+        if (
+            ctx is None
+            or not HEARTBEAT_S > 0
+            or _beat_wait(HEARTBEAT_S) is None
+            or not _has_request(ctx)
+        ):
+            return await anyio.to_thread.run_sync(work)
+        start = time.monotonic()
+        sending = anyio.Lock()
+        admitted = False
+        failed: list[tuple[float, Exception]] = []
+
+        async def admit() -> bool:
+            # Run from the worker thread as it starts: once this returns, no
+            # queued beat is in flight or will be sent.
+            nonlocal admitted
+            async with sending:
+                admitted = True
+            return not failed
+
+        def run():
+            if not anyio.from_thread.run(admit):
+                return None
+            return work()
+
+        async def beat_while_queued(waiting: anyio.CancelScope) -> None:
+            while True:
+                await anyio.sleep(HEARTBEAT_S)
+                async with sending:
+                    if admitted:
+                        return
+                    elapsed = time.monotonic() - start
+                    try:
+                        await ctx.report_progress(
+                            elapsed, None, f"{name} queued, {elapsed:.0f} s"
+                        )
+                    except Exception as exc:  # noqa: BLE001 - raised as the call's failure below
+                        failed.append((elapsed, exc))
+                        waiting.cancel()
+                        return
+
+        # The call's own exception is raised after the task group, not in it:
+        # one raised inside reaches the SDK wrapped in an ExceptionGroup, and a
+        # refusal's ToolError is then reported as a crash.
+        result, error = None, None
+        token = _CALL_STARTED.set(start)
+        try:
+            with anyio.CancelScope() as waiting:
+                async with anyio.create_task_group() as tg:
+                    tg.start_soon(beat_while_queued, waiting)
+                    try:
+                        result = await anyio.to_thread.run_sync(run)
+                    except Exception as exc:  # noqa: BLE001 - raised below
+                        error = exc
+                    finally:
+                        tg.cancel_scope.cancel()
+        finally:
+            _CALL_STARTED.reset(token)
+        if error is not None:
+            raise error
+        if failed:
+            elapsed, cause = failed[0]
+            raise RuntimeError(
+                f"{name}: progress notification failed after {elapsed:.0f} s "
+                f"queued ({type(cause).__name__}: {cause}); the call did not run."
+            ) from cause
+        return result
 
     functools.update_wrapper(tool, guarded)
     sig = inspect.signature(guarded)
