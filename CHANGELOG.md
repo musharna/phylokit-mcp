@@ -20,6 +20,18 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **A root written `~/data` means the home directory's `data`, and a blank
+  `--root ''` no longer opens the whole filesystem.** Roots set with `--root`
+  or `PHYLOKIT_ROOTS` were not tilde-expanded, though tool paths are: from a
+  client's JSON config, where no shell expands `~`, the root became
+  `<cwd>/~/data` and every file under `~/data` was refused. And `--root ''`
+  (a client config's `"--root", "${DATA}"` with `DATA` unset) was resolved
+  to the server's working directory, which is `/` under many clients, so it
+  confined nothing. Both sources are now resolved alike: `~` is expanded and
+  a blank entry is dropped, so `--root ''` names no root and refuses every
+  path, as a `PHYLOKIT_ROOTS` of only separators already did. A wholly blank
+  or unset `PHYLOKIT_ROOTS` still means no policy.
+
 - **A header's description no longer becomes residues when it holds a
   Unicode line boundary.** The FASTA reader split lines with
   `str.splitlines`, which also ends a line at vertical tab, form feed,
