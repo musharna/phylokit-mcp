@@ -8,6 +8,34 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **`infer_tree` accepts the `+ASC` model that `select_substitution_model`
+  names best.** On an alignment of variable sites only (a SNP alignment),
+  ModelFinder adds IQ-TREE's ascertainment-bias correction to every model,
+  so the selected model was e.g. `HKY+ASC`. piqtree's model parser has no
+  such component, and `infer_tree` refused the selected model with
+  "contains unexpected component". `+ASC` now reaches IQ-TREE and is fitted.
+  On an alignment with invariant sites, IQ-TREE refuses `+ASC`, and that
+  refusal now names the model and the fix (drop `+ASC` or remove the
+  invariant sites) instead of surfacing as a crash.
+
+- **Fixed substitution rates and state frequencies are checked as IQ-TREE
+  reads them, before the engine runs.** Only non-finite values were refused
+  before. Fixed values that IQ-TREE then refused or could not fit surfaced as
+  a bare "Error executing tool", and some killed the server process.
+  `infer_tree` and `simulate_alignment` now refuse, naming the model:
+  - a rate count the model does not take (`GTR{1,2}`: GTR takes 5 rates, or
+    6 to fix the G-T reference rate too);
+  - a rate that is not a number (`HKY{1,x}`, `GTR{}`), which used to be
+    refused as "could not convert string to float" with no model named;
+  - a negative rate (`HKY{-2}`);
+  - rates that leave some bases unable to exchange with the others, counting
+    a rate under 1e-8 of the fastest as no link. IQ-TREE's likelihood
+    underflowed on `GTR{0,0,0,0,0}` and `GTR{1e15,1,1,1,1}`, and
+    `GTR{0,0,0,0,0,0}`, `JC{0}` and `GTR{1e14,1,1,1,1}` aborted the server
+    process;
+  - state frequencies that are negative, sum to 0, or do not match the
+    model's state count (4 for DNA, 20 for protein).
+
 - **A tab or other control character inside a sequence is refused instead
   of being read as a residue.** The character check asked cogent3's
   `is_valid`, which reads a byte below the alphabet's size as an alphabet

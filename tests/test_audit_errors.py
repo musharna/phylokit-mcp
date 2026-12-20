@@ -305,15 +305,6 @@ def _snp_alignment() -> str:
     return _fasta({n: "".join(sim[n][i] for i in keep) for n in names})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason=(
-        "inference.py:332/390: on a variable-sites-only alignment "
-        "select_substitution_model names an '+ASC' model best, and infer_tree "
-        "refuses that model with piqtree's 'contains unexpected component'"
-    ),
-)
 def test_infer_tree_accepts_the_model_select_substitution_model_names_best():
     fasta = _snp_alignment()
     rows = parse_fasta(fasta)
@@ -332,15 +323,6 @@ def test_infer_tree_accepts_the_model_select_substitution_model_names_best():
     assert result["model"] == selection["best_model"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason=(
-        "inference.py:356 checks only finiteness: a wrong number of rates "
-        "('GTR{1,2}') or a negative rate ('HKY{-2}') reaches IQ-TREE and comes "
-        "back as IqTreeError, a masked crash"
-    ),
-)
 @pytest.mark.parametrize(
     ("model", "engine_error"),
     [("GTR{1,2}", "Unexpected end of string"), ("HKY{-2}", "Negative rates found")],
@@ -355,15 +337,6 @@ def test_an_unusable_fixed_rate_is_refused_before_the_engine(model, engine_error
     assert model in str(exc.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason=(
-        "inference.py:390 passes piqtree's float() error through: 'HKY{1,x}' and "
-        "'GTR{}' are refused as \"could not convert string to float\", naming "
-        "neither the argument nor the model"
-    ),
-)
 @pytest.mark.parametrize(("model", "value"), [("HKY{1,x}", "'x'"), ("GTR{}", "''")])
 def test_a_non_numeric_rate_is_refused_naming_the_model(model, value):
     good = {"newick": TRUE_NEWICK, "length": 30}
