@@ -94,6 +94,29 @@ def test_format_split_is_the_sorted_names_joined_by_a_bar():
     assert format_split(frozenset({"x"})) == "x"
 
 
+def test_format_split_quotes_a_name_holding_the_bar_or_the_quote():
+    """Two different clades must never share a name. Bare, {"a|b", "c"} and
+    {"a", "b|c"} both read `a|b|c`; quoting only a name holding `|`, the tips
+    {"'p", "q'"} and the one tip {"p|q"} would both read `'p|q'`. So a name
+    holding `|` or `'` is quoted, an inner `'` doubled."""
+    # Positive control: names without either character are written as is.
+    assert format_split(frozenset({"p", "q_r", "s t"})) == "p|q_r|s t"
+
+    assert format_split(frozenset({"p|q"})) == "'p|q'"
+    assert format_split(frozenset({"'p", "q'"})) == "'''p'|'q'''"
+    assert format_split(frozenset({"a|b", "c"})) == "'a|b'|c"
+    assert format_split(frozenset({"a", "b|c"})) == "a|'b|c'"
+    assert (
+        len(
+            {
+                format_split(frozenset(s))
+                for s in ({"p|q"}, {"'p", "q'"}, {"p", "q"}, {"'p|q'"})
+            }
+        )
+        == 4
+    )
+
+
 # --- normalised_robinson_foulds ---------------------------------------------
 
 

@@ -37,6 +37,7 @@ from phylokit_mcp.alignment import (
     parse_fasta,
     parsimony_informative,
     require_phylogenetic_signal,
+    validate,
 )
 from phylokit_mcp.bootstrap import resample_columns
 from phylokit_mcp.inference import build_ml_tree
@@ -218,7 +219,7 @@ def test_a_two_site_alignment_is_bootstrapped():
     ]
 
 
-# A row of nothing but missing data. validate() accepts it (every character is
+# A row of nothing but missing data. validate() accepted it (every character is
 # in the alphabet and the rows are equal length); IQ-TREE refuses the alignment
 # with "Some sequences (see above) are problematic", pointing at log output the
 # server sends to /dev/null.
@@ -231,14 +232,6 @@ FIVE = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason=(
-        "alignment.py:121 validate() accepts a row of only gaps/missing data; "
-        "IQ-TREE rejects it as IqTreeError, a masked crash that names no row"
-    ),
-)
 @pytest.mark.parametrize("missing", ["-", "N", "?"])
 def test_a_row_of_only_missing_data_is_refused_naming_the_row(missing):
     # Positive control: with residues in row d, the alignment infers.
@@ -251,14 +244,6 @@ def test_a_row_of_only_missing_data_is_refused_naming_the_row(missing):
     assert "'d'" in str(exc.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason=(
-        "select_substitution_model, too: a row of only gaps reaches ModelFinder "
-        "and comes back as IqTreeError, naming no row"
-    ),
-)
 def test_select_refuses_a_row_of_only_gaps_naming_the_row():
     good = {**FIVE, "d": "ACCTACGTAAGC"}
     ok = server.select_substitution_model(_fasta(good), top_n=1)
@@ -268,14 +253,6 @@ def test_select_refuses_a_row_of_only_gaps_naming_the_row():
     assert "'d'" in str(exc.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason=(
-        "the all-gap row above, as an MCP caller sees it: the bare line "
-        "'Error executing tool infer_tree', with the reason dropped"
-    ),
-)
 def test_a_row_of_only_gaps_reaches_an_mcp_caller_with_its_reason():
     good = {**FIVE, "d": "ACCTACGTAAGC"}
     ok, refused = _mcp(
@@ -294,6 +271,86 @@ def test_a_row_of_only_gaps_reaches_an_mcp_caller_with_its_reason():
     assert "'d'" in _text(refused)
 
 
+FIVE_PROTEIN = {
+    "a": "MKVLAAGDEFHK",
+    "b": "MKVLSAGDEFHR",
+    "c": "MRILAAGNEWHK",
+    "e": "MRILSAGNEWHR",
+}
+
+
+@pytest.mark.parametrize(
+    ("moltype", "base", "model"),
+    [("dna", FIVE, "JC"), ("protein", FIVE_PROTEIN, "LG")],
+    ids=["dna", "protein"],
+)
+def test_validate_refuses_a_one_character_row_exactly_when_iqtree_does(
+    moltype, base, model
+):
+    """Which characters count as "no data" is IQ-TREE's call, not cogent3's:
+    it reads protein `U` as unknown although cogent3 holds it as a state, and
+    reads partial ambiguity codes (DNA R, protein B) as data. So the set
+    validate() refuses is checked against the engine itself, one row of each
+    character cogent3 accepts, rather than against a list written here."""
+    from cogent3 import get_moltype
+
+    # Positive control: the base rows plus a row of residues validate and build.
+    ok = {**base, "d": base["a"]}
+    validate(ok, moltype)
+    assert sorted(build_ml_tree(ok, model, moltype=moltype).get_tip_names()) == [
+        "a",
+        "b",
+        "c",
+        "d",
+        "e",
+    ]
+    engine_refuses, validate_refuses = set(), set()
+    for ch in get_moltype(moltype).most_degen_alphabet():
+        rows = {**base, "d": ch * 12}
+        try:
+            build_ml_tree(rows, model, moltype=moltype)
+        except IqTreeError as exc:
+            assert PROBLEMATIC in str(exc), (ch, str(exc))
+            engine_refuses.add(ch)
+        try:
+            validate(rows, moltype)
+        except AlignmentError as exc:
+            assert str(exc).startswith("No residues in 'd': "), (ch, str(exc))
+            validate_refuses.add(ch)
+    assert validate_refuses == engine_refuses
+    # Both outcomes were reached: gaps are refused, a canonical state is not.
+    assert "-" in engine_refuses and "A" not in engine_refuses
+
+
+def test_every_row_without_residues_is_named_up_to_eight():
+    """The refusal names the rows, so the caller can find them; past eight it
+    counts the rest rather than listing up to MAX_TAXA names."""
+    rows = {f"r{i:02d}": "ACGTAC"[i % 6] + "CGTACG" for i in range(12)}
+    validate(rows)  # positive control: twelve rows with residues pass
+    for nm in ["r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08", "r09", "r10"]:
+        rows[nm] = "-N?n-N?"
+    with pytest.raises(AlignmentError) as exc:
+        validate(rows)
+    assert str(exc.value) == (
+        "No residues in 'r01', 'r02', 'r03', 'r04', 'r05', 'r06', 'r07', 'r08' "
+        "and 2 more: every site of the row is a gap or a character the engine "
+        "reads as unknown (-, ?, N for dna). The engine cannot place a taxon "
+        "with no data and refuses the whole alignment; remove the row or supply "
+        "its sequence."
+    )
+    # As protein the same rows have residues: N is asparagine there.
+    del rows["r09"], rows["r10"]
+    validate(rows, "protein")
+    for nm in ["r01", "r02", "r03", "r04", "r05", "r06", "r07", "r08"]:
+        rows[nm] = "-X?x-uU"
+    with pytest.raises(AlignmentError) as exc:
+        validate(rows, "protein")
+    assert str(exc.value).startswith(
+        "No residues in 'r01', 'r02', 'r03', 'r04', 'r05', 'r06', 'r07', 'r08': "
+    )
+    assert "(-, ?, U, X for protein)" in str(exc.value)
+
+
 def _snp_alignment() -> str:
     """Variable sites only (a SNP alignment), cut from a real simulation."""
     tree = "(((A:0.2,B:0.2):0.1,(C:0.2,D:0.2):0.1):0.1,(E:0.2,F:0.2):0.1,G:0.3);"
@@ -305,15 +362,6 @@ def _snp_alignment() -> str:
     return _fasta({n: "".join(sim[n][i] for i in keep) for n in names})
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason=(
-        "inference.py:332/390: on a variable-sites-only alignment "
-        "select_substitution_model names an '+ASC' model best, and infer_tree "
-        "refuses that model with piqtree's 'contains unexpected component'"
-    ),
-)
 def test_infer_tree_accepts_the_model_select_substitution_model_names_best():
     fasta = _snp_alignment()
     rows = parse_fasta(fasta)
@@ -332,15 +380,6 @@ def test_infer_tree_accepts_the_model_select_substitution_model_names_best():
     assert result["model"] == selection["best_model"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason=(
-        "inference.py:356 checks only finiteness: a wrong number of rates "
-        "('GTR{1,2}') or a negative rate ('HKY{-2}') reaches IQ-TREE and comes "
-        "back as IqTreeError, a masked crash"
-    ),
-)
 @pytest.mark.parametrize(
     ("model", "engine_error"),
     [("GTR{1,2}", "Unexpected end of string"), ("HKY{-2}", "Negative rates found")],
@@ -355,15 +394,6 @@ def test_an_unusable_fixed_rate_is_refused_before_the_engine(model, engine_error
     assert model in str(exc.value)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=KnownBug,
-    reason=(
-        "inference.py:390 passes piqtree's float() error through: 'HKY{1,x}' and "
-        "'GTR{}' are refused as \"could not convert string to float\", naming "
-        "neither the argument nor the model"
-    ),
-)
 @pytest.mark.parametrize(("model", "value"), [("HKY{1,x}", "'x'"), ("GTR{}", "''")])
 def test_a_non_numeric_rate_is_refused_naming_the_model(model, value):
     good = {"newick": TRUE_NEWICK, "length": 30}

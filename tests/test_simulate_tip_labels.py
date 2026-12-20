@@ -13,11 +13,14 @@ two. Before the fix:
 - `a+b` beside `a#b`, or beside `a_b`, both became `a_b`, and the second row
   overwrote the first: 3 sequences came back for a 4-tip tree.
 
-In both of the last two cases `true_newick` named the caller's four tips, so
-the result described a tree the alignment was not simulated on. Each is now a
-refusal naming the labels, before the engine runs. A label that is renamed
-without colliding (`a+b` alone comes back as `a_b`) is unchanged: see the PR's
-"Needs owner decision".
+- `a+b` alone came back as a row `a_b` beside a `true_newick` tip `a+b`;
+- `a|b` and `a/b` came back as written, but `infer_tree` refuses those names,
+  so the output could not be fed back in.
+
+In each case `true_newick` named tips the alignment did not carry, or the
+alignment could not go where the tool says it goes. Each is now a refusal
+naming the labels, before the engine runs: the labels simulated are those
+`infer_tree` takes, letters, digits and `_-.`.
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ from phylokit_mcp import server
 
 # The characters IQ-TREE keeps verbatim, and the ones it reads as `_`.
 VERBATIM = set("-./0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz|")
+# Of those it keeps, the two that infer_tree refuses in a sequence name.
+NOT_A_NAME = set("/|")
 RENAMED = set("!\"#$%&'*+<=>?@\\^`{}~\x7f")
 # What stops IQ-TREE's parser, or makes it read one label as two.
 UNREADABLE = {chr(c) for c in range(1, 32)} | set(" ():;[],") | {"é", "α"}
@@ -116,18 +121,57 @@ def test_the_engine_itself_merges_those_labels(monkeypatch):
     assert sorted(_names(result)) == ["a_b", "d", "e"]
 
 
-@pytest.mark.parametrize("ch", sorted(VERBATIM), ids=repr)
+@pytest.mark.parametrize("ch", sorted(VERBATIM - NOT_A_NAME), ids=repr)
 def test_a_label_iqtree_keeps_is_simulated_under_its_own_name(ch):
     label = f"a{ch}b"
     result = server.simulate_alignment(_tree(label), "JC", 20, 1)
     assert sorted(_names(result)) == sorted([label, "c", "d", "e"])
     assert label in server.parse_newick(result["true_newick"]).get_tip_names()
+    # The output is a valid infer_tree input, under the same names.
+    assert server._load(result["fasta"], "dna") == server.parse_fasta(result["fasta"])
 
 
-@pytest.mark.parametrize("ch", sorted(RENAMED), ids=repr)
-def test_a_label_iqtree_renames_alone_still_simulates_as_before(ch):
-    """Unchanged behaviour, pinned: one row per tip, under IQ-TREE's name."""
+@pytest.mark.parametrize("ch", sorted(RENAMED | NOT_A_NAME), ids=repr)
+def test_a_label_renamed_or_not_a_sequence_name_is_refused_before_the_engine(
+    ch, monkeypatch
+):
+    label = f"a{ch}b"
+    tree = _tree(label)
+    assert label in server.parse_newick(tree).get_tip_names()
+
+    def engine_must_not_run(*_a, **_k):
+        raise AssertionError("the engine was reached")
+
+    monkeypatch.setattr(
+        server.engine.piqtree(), "simulate_alignment", engine_must_not_run
+    )
+    with pytest.raises(ValueError) as exc:
+        server.simulate_alignment(tree, "JC", 20, 1)
+    assert str(exc.value) == (
+        f"Tip label(s) {[label]} would not name the simulated sequences as "
+        "written: IQ-TREE reads any character other than letters, digits and "
+        "_ - . / | as '_', and infer_tree takes sequence names of letters, "
+        "digits and _ - . only, so the alignment could not be matched to "
+        "true_newick or fed back in. Rename those tips using letters, digits "
+        "and _ - . only."
+    )
+
+
+@pytest.mark.parametrize("ch", sorted(RENAMED | NOT_A_NAME), ids=repr)
+def test_the_engine_itself_renames_or_keeps_those_labels(ch, monkeypatch):
+    """What the refusal stands in front of: the real engine, given the label,
+    returns a row infer_tree cannot take or one not named as the tip."""
+    monkeypatch.setattr(server, "_refuse_unreadable_tip_labels", lambda tips: None)
     label = f"a{ch}b"
     result = server.simulate_alignment(_tree(label), "JC", 20, 1)
-    assert sorted(_names(result)) == ["a_b", "c", "d", "e"]
-    assert re.sub(r"[^A-Za-z0-9_\-./|]", "_", label) == "a_b"
+    as_read = re.sub(r"[^A-Za-z0-9_\-./|]", "_", label)
+    assert sorted(_names(result)) == sorted([as_read, "c", "d", "e"])
+    if ch in NOT_A_NAME:
+        # Kept as written, so infer_tree refuses the row's name.
+        assert as_read == label
+        with pytest.raises(server.AlignmentError, match=r"^Sequence name 'a.b' "):
+            server._load(result["fasta"], "dna")
+    else:
+        # Renamed: the row is not named as the tip of true_newick.
+        assert as_read == "a_b"
+        assert label in server.parse_newick(result["true_newick"]).get_tip_names()

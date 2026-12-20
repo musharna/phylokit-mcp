@@ -112,12 +112,14 @@ def test_a_search_whose_final_tree_drifts_from_its_candidate_still_returns(
 
 
 def _real_yaml() -> dict:
-    """A real IQ-TREE search on REPLICATE, as piqtree receives it, whose final
-    tree agrees with its candidate: one search in about 20 drifts on its own
-    (the bug above), and a single search made the positive control below fail
-    that often (CI on #214). Bounded like the loops above. Only the drift's
-    own error is retried, as `engine.build_tree` retries only it: any other
-    ParseIqTreeError is a different fault and is raised, not counted as drift."""
+    """A real IQ-TREE search on REPLICATE whose final tree is, as text, its best
+    candidate: output that agrees, as piqtree receives it.
+
+    One search is not enough: about 1 in 30 drifts (5 of 150 measured), and
+    then the positive control below fails on the very drift this module is
+    about (CI on #215). Agreement is judged by string identity, not by
+    piqtree's own `_tree_equal`, so the control still tests piqtree's lookup.
+    """
     aln = to_cogent3(REPLICATE, "protein")
     names = list(aln.names)
     seqs = [str(s) for s in aln.iter_seqs(names)]
@@ -125,17 +127,11 @@ def _real_yaml() -> dict:
         tree_yaml = yaml.safe_load(
             iq.iq_build_tree(names, seqs, "LG", 1, 0, 1, "-st AA")
         )
-        try:
-            iq._process_tree_yaml(tree_yaml, list("abcdef"), iq.make_model("LG"))
-        except ParseIqTreeError as exc:
-            if str(exc) != LNL_NOT_FOUND:
-                raise
-            continue
-        return tree_yaml
-    pytest.fail(
-        f"every one of {MAX_CALLS} real searches drifted from its candidate "
-        f"(piqtree raised {LNL_NOT_FOUND!r} for each), so no agreeing output "
-        "exists to drift by hand"
+        if _best(tree_yaml)[1] == tree_yaml["PhyloTree"]["newick"]:
+            return tree_yaml
+    raise AssertionError(
+        f"no search in {MAX_CALLS} had a final tree equal to its best "
+        "candidate, so there is no agreeing output to start from"
     )
 
 
@@ -231,42 +227,3 @@ def test_any_other_parse_error_is_not_retried(monkeypatch):
     monkeypatch.undo()
     tree = build_ml_tree(REPLICATE, "LG", seed=1, moltype="protein")
     assert sorted(tree.get_tip_names()) == sorted(TIPS)
-
-
-def test_the_test_helper_retries_only_the_drift_and_raises_any_other_error(
-    monkeypatch,
-):
-    """`_real_yaml` retries a real search only on the drift's own error, as
-    `engine.build_tree` does (test above): another ParseIqTreeError from
-    piqtree's lookup propagates from the first search, not counted as drift.
-    The real engine runs throughout; only piqtree's lookup is wrapped."""
-    real_lookup = iq._process_tree_yaml
-    raised: list[str] = []
-    lookups: list[int] = []
-
-    def raising_first(message: str):
-        def lookup(*args, **kwargs):
-            lookups.append(1)
-            if not raised:
-                raised.append(message)
-                raise ParseIqTreeError(message)
-            return real_lookup(*args, **kwargs)
-
-        return lookup
-
-    other = "IQ-TREE output is malformed, something else."
-    monkeypatch.setattr(iq, "_process_tree_yaml", raising_first(other))
-    with pytest.raises(ParseIqTreeError) as exc:
-        _real_yaml()
-    assert str(exc.value) == other
-    assert len(lookups) == 1  # not retried
-
-    # Positive control: the drift's own error is retried, and the search
-    # returned is one piqtree's real lookup accepts.
-    raised.clear()
-    lookups.clear()
-    monkeypatch.setattr(iq, "_process_tree_yaml", raising_first(LNL_NOT_FOUND))
-    tree_yaml = _real_yaml()
-    assert raised == [LNL_NOT_FOUND]
-    assert len(lookups) >= 2
-    assert real_lookup(tree_yaml, list("abcdef"), iq.make_model("LG"))

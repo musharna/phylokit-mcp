@@ -20,9 +20,10 @@ reason.
    names the first four. No test had five, so `[:5]` survived.
 
 Not mutants that matter: `_require_finite_parameters__mutmut_12/13` sit in
-`except ValueError`, which no input reaches, because piqtree's `make_model`
-already float-parses every brace item and refuses one it cannot read
-(`GTR{}`, `GTR{1,,1,1,1}`). The positive control below shows that.
+`except ValueError`, which no input reaches, because every brace item is
+float-parsed before it and one it cannot read refused: the substitution
+model's own by `inference._fixed_rates` (`GTR{}`, `GTR{1,,1,1,1}`), the rest by
+piqtree's `make_model`. The positive control below shows that.
 """
 
 from __future__ import annotations
@@ -88,14 +89,19 @@ def test_model_moltype_refuses_a_non_finite_parameter_in_process(model, item, fi
 
 def test_an_unreadable_parameter_never_reaches_the_finite_check():
     """Why `_require_finite_parameters__mutmut_12/13` are equivalent: an item
-    `float` cannot read is refused by piqtree's parser first, with piqtree's
-    own message, so the `except ValueError` branch has no input. If piqtree
+    `float` cannot read in the substitution model's braces is refused by
+    `_fixed_rates` first, naming the model (piqtree's own refusal was
+    "could not convert string to float: ''", which named neither the model nor
+    the argument), so the `except ValueError` branch has no input. If that
     ever lets one through, this fails and those two mutants need a test."""
     for model in ("GTR{}", "GTR{1,,1,1,1}"):
         with pytest.raises(ValueError) as exc:
             model_moltype(model)
         assert type(exc.value) is ValueError
-        assert str(exc.value) == "could not convert string to float: ''"
+        assert str(exc.value) == (
+            f"Model {model!r} fixes a rate '' that is not a number. Fixed rates "
+            "are numbers separated by commas, e.g. 'HKY{2}' or 'GTR{1,2,1,1,2}'."
+        )
     # Positive control: a value float reads with an underscore is read, and
     # reaches the engine as the number piqtree normalised it to.
     assert model_moltype("GTR{1_0,1,1,1,1}") == "dna"

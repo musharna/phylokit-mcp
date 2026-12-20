@@ -530,11 +530,6 @@ def _outside_roots(d: Path) -> str:
     return str(d / "out.fa")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="align_sequences runs MAFFT before checking out_path, so an unusable "
-    "out_path is refused only after the whole alignment (server.py:702 vs :729)",
-)
 @pytest.mark.parametrize(
     ("make_path", "kind", "expected"),
     [
@@ -565,11 +560,6 @@ def test_an_unusable_out_path_is_refused_before_mafft_runs(
     assert launches == {}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="map_positions(aligned=False) runs MAFFT and its version probe before "
-    "refusing a query knowable from the input alone (server.py:789 vs :805)",
-)
 @pytest.mark.parametrize(
     ("query", "expected"),
     [

@@ -283,17 +283,7 @@ def test_a_file_with_a_utf8_byte_order_mark_reads_as_the_same_file_without(tmp_p
         pytest.param("\n", id="newline-control"),
         pytest.param("\r\n", id="crlf-control"),
         *(
-            pytest.param(
-                sep,
-                id=name,
-                marks=pytest.mark.xfail(
-                    strict=True,
-                    raises=AssertionError,
-                    reason=f"parse_fasta splits lines with str.splitlines, which "
-                    f"also breaks at {name}, so header text after it is read as "
-                    "residues and silently prepended to the sequence",
-                ),
-            )
+            pytest.param(sep, id=name)
             for sep, name in [(" ", "U+2028"), ("\x85", "U+0085"), ("\x0c", "U+000C")]
         ),
     ],
@@ -312,21 +302,6 @@ def test_a_fasta_header_ends_only_at_a_line_break(sep):
         assert parse_fasta(text) == {"s1": "GGGG", "s2": "CCCC"}
 
 
-def _label_case(label: str, raises: type[BaseException], why: str):
-    return pytest.param(
-        label,
-        id=label,
-        marks=pytest.mark.xfail(strict=True, raises=raises, reason=why),
-    )
-
-
-_SILENT = (
-    "simulate_alignment accepts a tip label outside the FASTA-safe set and "
-    "piqtree hands it to IQ-TREE unquoted, so the alignment is simulated on "
-    "different tips than true_newick reports"
-)
-
-
 @pytest.mark.parametrize(
     "label",
     [
@@ -334,7 +309,7 @@ _SILENT = (
         pytest.param("a-b", id="hyphen-control"),
         pytest.param("'a_b'", id="quoted-underscore-control"),
         pytest.param("'a,b'", id="'a,b'"),
-        _label_case("'a''b'", AssertionError, _SILENT),
+        pytest.param("'a''b'", id="'a''b'"),
         pytest.param("'a[b]'", id="'a[b]'"),
         pytest.param("'a b'", id="'a b'"),
         pytest.param("'a:b'", id="'a:b'"),
@@ -416,18 +391,7 @@ def test_a_support_label_reads_back_on_the_same_side_of_its_line(value, line):
     "tip",
     [
         pytest.param("ab", id="plain-control"),
-        pytest.param(
-            "a_b",
-            id="underscore",
-            marks=pytest.mark.xfail(
-                strict=True,
-                raises=AssertionError,
-                reason="splits_to_newick (newick_supported) writes a_b "
-                "unquoted while newick and newick_topology quote it, so a "
-                "reader that follows Newick's underscore-is-blank rule reads "
-                "a taxon 'a b' only in newick_supported",
-            ),
-        ),
+        pytest.param("a_b", id="underscore"),
     ],
 )
 def test_newick_supported_names_its_tips_as_cogent3s_writer_does(tip):

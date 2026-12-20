@@ -284,26 +284,9 @@ def test_a_heartbeat_the_server_starts_with_does_not_fail_every_call(value):
     [
         pytest.param(
             "",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "PHYLOKIT_HEARTBEAT_S set but blank crashes the server at "
-                    "import with \"could not convert string to float: ''\", "
-                    "which does not name the variable (a blank PHYLOKIT_ROOTS "
-                    "means unset)"
-                ),
-            ),
         ),
         pytest.param(
             "15s",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "PHYLOKIT_HEARTBEAT_S=15s crashes the server at import with "
-                    "\"could not convert string to float: '15s'\", which does "
-                    "not name the variable"
-                ),
-            ),
         ),
     ],
 )
@@ -482,15 +465,6 @@ def test_a_file_named_as_a_root_admits_that_file_and_nothing_beside_it(
     assert str(exc.value) == _outside_message(a / "other.nwk", [str(a / "t.nwk")])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "a root written '~/data' (PHYLOKIT_ROOTS or --root, from a client "
-        "config with no shell) is not expanded: it becomes <cwd>/~/data and "
-        "every path under the home directory is refused, though fasta_path "
-        "itself expands '~'"
-    ),
-)
 def test_a_tilde_root_means_the_home_directory_like_a_tilde_path(
     fresh_roots, tmp_path, monkeypatch
 ):
@@ -516,14 +490,6 @@ def test_a_tilde_root_means_the_home_directory_like_a_tilde_path(
     assert configured_roots() == [str(home / "data")]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "--root '' (e.g. an unset variable in a client config) silently "
-        "becomes the server's working directory -- and with cwd '/', a root "
-        "that admits every path -- while a blank PHYLOKIT_ROOTS entry is dropped"
-    ),
-)
 def test_a_blank_root_flag_is_not_the_working_directory(
     fresh_roots, two_dirs, monkeypatch, capsys
 ):

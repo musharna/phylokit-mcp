@@ -301,13 +301,6 @@ def _compare_over_stdio(heartbeat: str) -> tuple[bool, str]:
     return is_error, text
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "server.py:865/898: PHYLOKIT_HEARTBEAT_S of inf, nan or above ~9.2e9 "
-        "makes Thread.join raise, so every tool call over stdio fails"
-    ),
-)
 def test_a_heartbeat_interval_join_cannot_take_still_lets_calls_run():
     """The server, started for real with a heartbeat interval `Thread.join`
     cannot wait for, must still answer a tool call.
@@ -333,13 +326,6 @@ def test_a_heartbeat_interval_join_cannot_take_still_lets_calls_run():
     }, outcomes
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "server.py:898: with an interval join cannot take, _with_heartbeat "
-        "raises while the call keeps running on its helper thread"
-    ),
-)
 def test_the_caller_is_never_answered_while_the_work_still_runs(monkeypatch):
     """When `_with_heartbeat` returns or raises, the work it started is over.
 

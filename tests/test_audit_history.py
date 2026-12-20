@@ -1077,12 +1077,6 @@ def _iqtree_error():
     return IqTreeError
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=_iqtree_error(),
-    reason="a Newick node with one child reaches IQ-TREE, whose 'Redundant "
-    "double-bracket' IqTreeError is re-raised as a masked crash",
-)
 def test_simulate_refuses_or_simulates_a_tree_with_a_one_child_node():
     """LESSONS 2026-12-14 (5feccd5) class: the tree is the caller's input, but
     IQ-TREE judges it first and only the long-branch refusal is translated.
@@ -1096,12 +1090,6 @@ def test_simulate_refuses_or_simulates_a_tree_with_a_one_child_node():
     assert sorted(parse_fasta(out["fasta"])) == ["a", "b", "c", "d"]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AlignmentError,
-    reason="simulate_alignment keeps a '|' in a tip label, which infer_tree's "
-    "name check refuses, so the output cannot be fed back in as documented",
-)
 def test_a_simulated_alignment_with_a_pipe_tip_can_be_fed_back_in():
     """CHANGELOG 0.5.1 and LESSONS 2026-09-22 (`ready_for_infer_tree`) class:
     simulate_alignment's output is to be "fed straight back in"; main now
@@ -1118,14 +1106,23 @@ def test_a_simulated_alignment_with_a_pipe_tip_can_be_fed_back_in():
     assert server._load(out["fasta"], "dna") == seqs
 
 
-@pytest.mark.parametrize(
-    "model", ["JC+G0", "JC+R0", "GTR{-1,1,1,1,1}", "GTR+F{-1,1,1,1}", "GTR+F{0,0,0,0}"]
-)
-@pytest.mark.xfail(
+_ZERO_CATEGORIES = pytest.mark.xfail(
     strict=True,
     raises=_iqtree_error(),
-    reason="a model piqtree parses but IQ-TREE rejects (zero rate categories, a "
-    "negative rate or frequency) is an IqTreeError, a masked crash",
+    reason="a model piqtree parses but IQ-TREE rejects (zero rate categories) "
+    "is an IqTreeError, a masked crash",
+)
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        pytest.param("JC+G0", marks=_ZERO_CATEGORIES),
+        pytest.param("JC+R0", marks=_ZERO_CATEGORIES),
+        "GTR{-1,1,1,1,1}",
+        "GTR+F{-1,1,1,1}",
+        "GTR+F{0,0,0,0}",
+    ],
 )
 def test_a_model_iqtree_rejects_is_refused_as_the_callers_input(model):
     """LESSONS 2026-12-14 (6ddd512) class: piqtree's parser accepting a model is

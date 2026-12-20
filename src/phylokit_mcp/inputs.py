@@ -352,6 +352,12 @@ def _discard(name: str | Path, made: os.stat_result | None, dir_fd: int | None) 
     return "Nothing was left at that path."
 
 
+def _already_exists(shown: str, param: str) -> InputFileError:
+    return InputFileError(
+        f"{param}: {shown} already exists; give a new path (it is never overwritten)."
+    )
+
+
 def _create_and_write(
     name: str | Path, data: bytes, shown: str, param: str, dir_fd: int | None = None
 ) -> None:
@@ -366,9 +372,7 @@ def _create_and_write(
     try:
         fd = os.open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666, dir_fd=dir_fd)
     except FileExistsError:
-        raise InputFileError(
-            f"{param}: {shown} already exists; give a new path (it is never overwritten)."
-        ) from None
+        raise _already_exists(shown, param) from None
     except OSError as exc:
         raise InputFileError(f"{param}: cannot write {shown}: {exc}.") from None
     made = None
@@ -383,6 +387,25 @@ def _create_and_write(
     except OSError as exc:
         left = _discard(name, made, dir_fd)
         raise InputFileError(f"{param}: cannot write {shown}: {exc}. {left}") from None
+
+
+def check_new_file(path: str, param: str) -> None:
+    """Refuse now what `write_new_file` would refuse for `path` alone.
+
+    For a tool that does expensive work before it writes: a path outside the
+    roots, in a directory that does not exist, or already taken is known from
+    the path, so it is refused before that work rather than after it (MAFFT
+    used to align the whole input first). This reserves nothing:
+    `write_new_file` checks again and creates with O_EXCL, so a path taken
+    in between is still refused, not overwritten.
+    """
+    p, shown = _as_path(path, param, "a new file")
+    roots = configured_roots()
+    if roots is not None:
+        _require_name_inside(p, shown, param, roots)
+    _require_parent_dir(p, shown, param)
+    if os.path.lexists(p):
+        raise _already_exists(shown, param)
 
 
 def write_new_file(path: str, text: str, param: str) -> str:
