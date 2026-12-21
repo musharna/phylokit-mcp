@@ -826,8 +826,12 @@ def simulate_alignment(
     from piqtree.exceptions import IqTreeError
 
     try:
-        aln = pt.simulate_alignment(
-            tree=tree, model=model, length=length, rand_seed=seed
+        aln = engine.uninterrupted(
+            pt.simulate_alignment,
+            tree=tree,
+            model=model,
+            length=length,
+            rand_seed=engine.simulator_seed(seed),
         )
     except IqTreeError as exc:
         # IQ-TREE refuses a tree whose mean branch length is 10 or more, by its

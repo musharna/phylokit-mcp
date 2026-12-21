@@ -20,6 +20,41 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **Ctrl-C during an engine call made from Python no longer breaks the
+  process.** Called on the main thread, `infer_tree`,
+  `select_substitution_model` and `simulate_alignment` could take the
+  `KeyboardInterrupt` inside piqtree's own cleanup. The process was left in
+  a deleted directory (every later engine call then failed), with stdout and
+  stderr on `/dev/null`, or with a `piqtree_*` directory in `TMPDIR`. Signal
+  handlers written in Python now run when the engine call has ended. The
+  MCP server was not affected: its engine calls run on worker threads.
+
+- **Without piqtree, each engine tool says how to install it.** The hint was
+  raised as a `RuntimeError`, which an MCP caller sees only as "Error
+  executing tool", and `infer_tree` and `simulate_alignment` failed on an
+  import before reaching it. It is now a refusal, and still a
+  `RuntimeError`.
+
+- **`simulate_alignment(seed=2**31-1)` is a fixed seed.** Given that one value,
+  IQ-TREE's simulator draws a new seed on every call, so each call returned
+  different sequences while reporting the same seed. It is now simulated under
+  another fixed seed. Every other seed simulates what it did.
+
+- **A model with no rate categories (`JC+G0`, `JC+R0`) is refused by name**
+  before the engine runs, instead of failing as a crash.
+
+- **`set_roots` refuses one path given as a bare string.** It was read as a
+  list of its characters, so `set_roots("/srv")` made `/` a root and every
+  path on the host readable. `--root` and `PHYLOKIT_ROOTS` were not affected.
+
+- **A number is no longer compared at one precision and printed at another.**
+  A model exactly 2.0 behind the best (2.0000000000002 in floating point) is
+  now listed in `indistinguishable_from_best`; ties are judged on the `delta`
+  the reply prints. `poorly_resolved` prints 16 of 23 clades as 69.6%, not as
+  the 70% it says was missed. And 49.996% gaps no longer fires the 50%
+  `gappy_alignment` advisory: `fraction_gaps` keeps the decimals (0.49996)
+  that hold a share under 0.5 below it, and four places otherwise.
+
 - **With roots set, a refusal for a path outside them no longer says where
   the path leads.** It printed the path's `os.path.realpath`, so a confined
   caller could learn the target of any symlink on the host, and the refusal

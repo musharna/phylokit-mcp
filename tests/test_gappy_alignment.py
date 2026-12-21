@@ -8,8 +8,7 @@ of the advisory.
 Each case measures its `AlignmentStats` with `summarise`, as every tool that
 reaches the advisory does, on sequences planted so the gap count is chosen in
 advance, and compares the advisory whole. `summarise` rounds the fraction to
-four places, so 0.4999 is the largest value below the line it can report: the
-line is pinned from both sides at the resolution of its input.
+four places, or to as many more as keep a share below the line below it.
 
 mutmut 3.8.1 does not mutate text inside an f-string, so the percentage and
 the site count in the message never reach a survivor list; they are compared
@@ -59,6 +58,32 @@ def test_half_the_alignment_missing_is_gappy_and_one_gap_short_of_half_is_not():
         ),
         "fraction_gaps": 0.5,
     }
+
+
+def test_a_share_that_rounds_to_the_line_is_reported_and_judged_below_it():
+    """49,996 of 100,000 characters: to four places 0.5, so the advisory fired
+    and `fraction_gaps` said half. It is reported as 0.49996, so a caller who
+    applies the 0.5 line to the reply gets the advisory's answer. Positive
+    controls: one character over half is rounded to four places and fires, and
+    a share nowhere near the line keeps four places."""
+
+    def rows(gaps: int) -> dict[str, str]:
+        per_row = [gaps // 4 + (i < gaps % 4) for i in range(4)]
+        return {
+            t: base * (25_000 - n) + "-" * n
+            for t, base, n in zip("abcd", "ACGT", per_row)
+        }
+
+    short = summarise(rows(49_996))
+    assert short.fraction_gaps == 0.49996
+    assert gappy_alignment(short) is None
+
+    over = summarise(rows(50_001))
+    assert over.fraction_gaps == 0.5
+    advisory = gappy_alignment(over)
+    assert advisory is not None
+    assert advisory["fraction_gaps"] == 0.5
+    assert summarise(rows(33_333)).fraction_gaps == 0.3333
 
 
 def test_the_message_gives_the_measured_share_and_the_nominal_length():

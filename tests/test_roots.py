@@ -268,6 +268,25 @@ def test_roots_from_the_environment_and_from_set_roots(dirs, monkeypatch, tmp_pa
     assert read_path(str(outside / "secret.fa"), "fasta_path") == ">s\nTTTT\n"
 
 
+@pytest.mark.parametrize("kind", [str, os.fsencode], ids=["str", "bytes"])
+def test_one_directory_not_in_a_list_is_refused_and_the_policy_stands(dirs, kind):
+    """A bare string was read as its characters, '/' first. The refusal leaves
+    the roots that were set in force. Positive control: the same directory in a
+    list."""
+    root, outside = dirs
+    set_roots([str(root)])
+    given = kind(str(outside))
+    with pytest.raises(TypeError) as exc:
+        set_roots(given)
+    assert str(exc.value) == (
+        f"roots must be a list of directories, got {given!r}; for one directory "
+        f"pass [{given!r}]."
+    )
+    assert configured_roots() == [str(root)]
+    set_roots([str(outside)])
+    assert configured_roots() == [str(outside)]
+
+
 def test_the_refusal_reaches_the_model_through_the_server(dirs):
     root, outside = dirs
     (root / "trees.nwk").write_text(f"{TRUE_NEWICK}\n{OTHER}\n")

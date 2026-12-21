@@ -6,11 +6,9 @@ path still works. Where a test drives the real engine or MAFFT, its docstring
 says so; elsewhere the engine is replaced by a script, because the fix is in what
 this package does with the engine's answer, and the answer has to be known.
 
-The `xfail(strict=True)` tests at the end are siblings of those past bugs that
-are still open: the same class of miss, at an input the original fix did not
-reach. Each pins the exception it fails with today (`raises=`), so it fails for
-the stated reason and not for another, and turns into a failure (XPASS) the day
-the bug is fixed, which is when its marker should go.
+The tests at the end are siblings of those past bugs: the same class of miss,
+at an input the original fix did not reach. Each was a strict xfail until its
+own fix landed.
 """
 
 from __future__ import annotations
@@ -1067,14 +1065,8 @@ def test_a_lone_surrogate_path_is_refused_by_name(which, what, tmp_path, monkeyp
 
 
 # ===========================================================================
-# Open bugs: siblings of the fixes above, at inputs those fixes did not reach.
-# Each is a strict xfail that pins today's failure with `raises=`.
-
-
-def _iqtree_error():
-    from piqtree.exceptions import IqTreeError
-
-    return IqTreeError
+# Siblings of the fixes above, at inputs those fixes did not reach. Each was a
+# strict xfail until its own fix.
 
 
 def test_simulate_refuses_or_simulates_a_tree_with_a_one_child_node():
@@ -1106,19 +1098,11 @@ def test_a_simulated_alignment_with_a_pipe_tip_can_be_fed_back_in():
     assert server._load(out["fasta"], "dna") == seqs
 
 
-_ZERO_CATEGORIES = pytest.mark.xfail(
-    strict=True,
-    raises=_iqtree_error(),
-    reason="a model piqtree parses but IQ-TREE rejects (zero rate categories) "
-    "is an IqTreeError, a masked crash",
-)
-
-
 @pytest.mark.parametrize(
     "model",
     [
-        pytest.param("JC+G0", marks=_ZERO_CATEGORIES),
-        pytest.param("JC+R0", marks=_ZERO_CATEGORIES),
+        "JC+G0",
+        "JC+R0",
         "GTR{-1,1,1,1,1}",
         "GTR+F{-1,1,1,1}",
         "GTR+F{0,0,0,0}",
@@ -1126,7 +1110,7 @@ _ZERO_CATEGORIES = pytest.mark.xfail(
 )
 def test_a_model_iqtree_rejects_is_refused_as_the_callers_input(model):
     """LESSONS 2026-12-14 (6ddd512) class: piqtree's parser accepting a model is
-    not IQ-TREE accepting it. NaN is now refused; these values are not. Real
+    not IQ-TREE accepting it. NaN was refused; these values were not. Real
     engine."""
     ok = server.simulate_alignment(
         SMALL_TREE, model="GTR+F{0.1,0.2,0.3,0.4}", length=10

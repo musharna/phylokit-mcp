@@ -90,8 +90,8 @@ run_mutant "7 AIC ignores the parameter penalty" \
 
 run_mutant "8 model ranking returns winner only (no runners-up)" \
 	"$SRC/inference.py" \
-	"ties = [m for m in ranked[1:] if m.delta <= DELTA_INDISTINGUISHABLE]" \
-	"ties = []" \
+	"for m in ranked[1:]" \
+	"for m in ()" \
 	"tests/test_models.py"
 
 run_mutant "9 unsupported-clade advisory never fires" \

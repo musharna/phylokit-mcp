@@ -11,7 +11,7 @@ These explain rather than censor.
 
 from __future__ import annotations
 
-from .alignment import AlignmentStats
+from .alignment import GAPPY, AlignmentStats, places_short_of
 from .bootstrap import STRONG_SUPPORT, BootstrapResult
 from .inference import DELTA_INDISTINGUISHABLE
 
@@ -44,10 +44,13 @@ def unsupported_clades(result: BootstrapResult) -> dict | None:
 def poorly_resolved(result: BootstrapResult) -> dict | None:
     if result.fraction_resolved >= POORLY_RESOLVED:
         return None
+    # A whole percentage, unless that would print the line it fell below.
+    percent = 100 * result.fraction_resolved
+    places = places_short_of(percent, 100 * POORLY_RESOLVED, 0)
     return {
         "code": "poorly_resolved",
         "message": (
-            f"Only {result.fraction_resolved:.0%} of clades clear {result.supported_at:.2f} "
+            f"Only {percent:.{places}f}% of clades clear {result.supported_at:.2f} "
             "support. Treat this as a partially resolved tree; collapsing the "
             "unsupported nodes to a polytomy is the honest representation."
         ),
@@ -139,7 +142,7 @@ def duplicate_sequences(stats: AlignmentStats) -> dict | None:
 
 
 def gappy_alignment(stats: AlignmentStats) -> dict | None:
-    if stats.fraction_gaps < 0.5:
+    if stats.fraction_gaps < GAPPY:
         return None
     return {
         "code": "gappy_alignment",

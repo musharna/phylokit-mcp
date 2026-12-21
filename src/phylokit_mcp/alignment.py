@@ -131,6 +131,22 @@ def stop_codon_hint(bad: set[str]) -> str:
     )
 
 
+# The share of gaps and missing data from which an alignment is called gappy.
+GAPPY = 0.5
+
+
+def places_short_of(value: float, line: float, places: int) -> int:
+    """The fewest decimals, `places` or more, at which `value` keeps its side.
+
+    A value below the line it is judged against must not be reported on that
+    line: rounded to four places, 49.996% gaps read as 0.5 and was judged, and
+    described, as half.
+    """
+    while value < line <= round(value, places):
+        places += 1
+    return places
+
+
 @dataclass(frozen=True)
 class AlignmentStats:
     n_taxa: int
@@ -334,12 +350,13 @@ def summarise(seqs: dict[str, str], moltype: str = "dna") -> AlignmentStats:
     n_sites = len(next(iter(seqs.values()), ""))
     total = sum(len(s) for s in seqs.values())
     gaps = sum(s.count("-") + s.count("?") for s in seqs.values())
+    fraction = gaps / total if total else 0.0
     return AlignmentStats(
         n_taxa=len(seqs),
         n_sites=n_sites,
         moltype=moltype,
         n_parsimony_informative=parsimony_informative(seqs, moltype),
-        fraction_gaps=round(gaps / total, 4) if total else 0.0,
+        fraction_gaps=round(fraction, places_short_of(fraction, GAPPY, 4)),
         duplicate_sequences=duplicate_groups(seqs, moltype),
     )
 

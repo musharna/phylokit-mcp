@@ -11,9 +11,8 @@ The stand-in `mafft` files are real executables on a real PATH; they exist to
 reach states (a missing interpreter, a file the kernel cannot exec) that an
 installed MAFFT never shows.
 
-Each test that records a bug is a strict xfail with the bug in its reason, and
-asserts the valid path first, so it fails for the stated reason and not
-because the fixture is broken.
+Each test asserts the valid path first, so it fails for the stated reason and
+not because the fixture is broken.
 """
 
 from __future__ import annotations
@@ -236,15 +235,6 @@ ENGINE_TOOLS = {
 }
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "engine.piqtree raises its install hint as RuntimeError, which "
-        "_surfaces_refusals does not convert, so an MCP caller sees only "
-        "'Error executing tool <name>' and never the install instruction"
-    ),
-    raises=AssertionError,
-)
 @pytest.mark.parametrize("tool", sorted(ENGINE_TOOLS))
 def test_without_piqtree_each_engine_tool_names_the_install_through_mcp(
     monkeypatch, tool

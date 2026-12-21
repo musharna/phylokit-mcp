@@ -45,8 +45,17 @@ def _resolve(entries: list[str]) -> list[str]:
 
 
 def set_roots(roots: list[str] | None) -> None:
-    """Set the roots, overriding the environment; None goes back to it."""
+    """Set the roots, overriding the environment; None goes back to it.
+
+    One path as a bare string is refused: iterated as a list it is its
+    characters, so '/srv' made '/' a root and opened the whole host.
+    """
     global _roots
+    if isinstance(roots, (str, bytes)):
+        raise TypeError(
+            f"roots must be a list of directories, got {roots!r}; for one "
+            f"directory pass [{roots!r}]."
+        )
     _roots = None if roots is None else _resolve(roots)
 
 

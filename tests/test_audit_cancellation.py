@@ -264,14 +264,6 @@ def _fd_ids() -> dict[int, tuple[int, int]]:
     return {fd: (os.fstat(fd).st_dev, os.fstat(fd).st_ino) for fd in (1, 2)}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "a SIGINT during an engine call can land in piqtree's restoring finally "
-        "(iqtree/_decorator.py), leaving a deleted cwd, fds 1/2 on /dev/null or a "
-        "piqtree_* temp dir"
-    ),
-)
 def test_keyboard_interrupt_during_an_engine_call_restores_cwd_and_fds(
     fasta_easy, tmp_path, monkeypatch
 ):
@@ -282,7 +274,9 @@ def test_keyboard_interrupt_during_an_engine_call_restores_cwd_and_fds(
     part-way. Over 60 interrupts on piqtree 0.8.3: 15 left the process in the
     deleted directory (every later engine call fails in `Path.cwd()`), 9 left
     fds 1 and 2 on /dev/null, 37 left a piqtree_* directory after gc, and 8
-    were clean. So the test interrupts TRIALS calls and requires every one to be
+    were clean. `engine.uninterrupted` now holds the handler until the call has
+    ended (tests/test_uninterrupted.py raises the signal inside the `finally`
+    itself). The test interrupts TRIALS calls and requires every one to be
     clean. It puts the cwd and fds back after each one, because a broken state
     would otherwise break every test after this one in the session.
 

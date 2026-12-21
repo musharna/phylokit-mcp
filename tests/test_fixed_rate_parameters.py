@@ -17,6 +17,9 @@ value as written (model/rategamma.cpp, measured on piqtree 0.8.3):
 - a negative free-rate weight is used as a negative share of the sites, and
   its log-likelihood reported.
 
+It also refuses fewer than one rate category, but with an engine error that
+reached the caller as a crash.
+
 Each is now refused before the engine. The engine-behaviour tests at the end
 call piqtree directly, so a piqtree release that changes any of this is seen.
 """
@@ -27,6 +30,8 @@ from unittest import mock
 
 import piqtree
 import pytest
+from cogent3 import make_tree
+from piqtree.exceptions import IqTreeError
 
 from phylokit_mcp import inference, server
 from phylokit_mcp.alignment import parse_fasta, to_cogent3
@@ -99,6 +104,37 @@ def test_a_negative_free_rate_weight_or_rate_is_refused(model, values):
         "reports its likelihood, and refuses a negative rate only once the run "
         "has started. Free-rate weights and rates must be 0 or more."
     )
+
+
+@pytest.mark.parametrize(
+    ("model", "count"),
+    [
+        ("JC+G0", 0),
+        ("JC+R0", 0),
+        ("JC+G-1", -1),
+        ("JC+G0{0.5}", 0),
+        ("GTR+F+I{0.2}+G0", 0),
+        ("LG+I+R0", 0),
+    ],
+)
+def test_fewer_than_one_rate_category_is_refused(model, count):
+    with pytest.raises(ValueError) as exc:
+        model_moltype(model)
+    assert str(exc.value) == (
+        f"Model {model!r} asks for {count} rate categories. IQ-TREE needs at "
+        "least 1; write '+G' or '+R' with no number for its default of 4."
+    )
+
+
+@pytest.mark.parametrize("rates", ["G", "R"])
+def test_one_rate_category_is_the_fewest_iqtree_takes(rates):
+    """The real engine, called directly: 1 simulates, 0 is IQ-TREE's error."""
+    tree = make_tree(TRUE_NEWICK)
+    assert model_moltype(f"JC+{rates}1") == "dna"
+    aln = piqtree.simulate_alignment(tree, f"JC+{rates}1", length=10, rand_seed=1)
+    assert len(aln) == 10
+    with pytest.raises(IqTreeError, match="Wrong number of rate categories"):
+        piqtree.simulate_alignment(tree, f"JC+{rates}0", length=10, rand_seed=1)
 
 
 def _fasta(alignment: dict) -> str:
