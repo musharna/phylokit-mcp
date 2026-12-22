@@ -47,6 +47,7 @@ import threading
 import time
 import types
 import typing
+from collections.abc import Iterator
 from typing import Annotated, Any, Literal, NotRequired, TypedDict
 
 import anyio.from_thread
@@ -320,6 +321,7 @@ def _load(fasta: str, sequence_type: str = "dna") -> dict[str, str]:
         raise AlignmentError(
             f"Unknown sequence_type {sequence_type!r}. Valid: {list(MOLTYPES)}."
         )
+    aln_mod.refuse_too_many_records(fasta, aln_mod.TREE_CAP_REASON)
     seqs = parse_fasta(fasta)
     validate(seqs, sequence_type)
     return seqs
@@ -531,7 +533,7 @@ def select_substitution_model(
 _NEWICK_DELIMITERS = "\n[]():,;"
 
 
-def _split_trees(text: str) -> list[str]:
+def _split_trees(text: str) -> Iterator[str]:
     """The text before, between and after the `;`s that end trees, as written.
 
     A `;` inside a quoted label (`'a;b'`, `"a;b"`) or a `[comment]` does not
@@ -549,7 +551,6 @@ def _split_trees(text: str) -> list[str]:
     # The tokeniser's unquoted label: not started, open but empty, or holding
     # text (which the next delimiter completes).
     none, empty, held = 0, 1, 2
-    pieces: list[str] = []
     start, quote, in_comment, comment_empty, label = 0, "", False, False, none
     for i, ch in enumerate(text):
         if in_comment:
@@ -567,7 +568,7 @@ def _split_trees(text: str) -> list[str]:
             if ch == "[":
                 in_comment, comment_empty = True, True
             elif ch == ";":
-                pieces.append(text[start:i])
+                yield text[start:i]
                 start = i + 1
         elif label != none:
             label = held
@@ -581,17 +582,24 @@ def _split_trees(text: str) -> list[str]:
             f"trees_path ends inside {what}: a quote or bracket opened in the "
             "file is never closed, so where each tree ends cannot be read."
         )
-    pieces.append(text[start:])
-    return pieces
+    yield text[start:]
 
 
 def _two_trees(text: str) -> tuple[str, str]:
     """The two Newick trees in a `trees_path` file, A then B."""
-    trees = [t.strip() + ";" for t in _split_trees(text) if t.strip()]
-    if len(trees) != 2:
+    trees: list[str] = []
+    found = 0
+    for piece in _split_trees(text):
+        tree = piece.strip()
+        if tree:
+            found += 1
+            # Past two, a tree is counted and not kept.
+            if found <= 2:
+                trees.append(tree + ";")
+    if found != 2:
         raise ValueError(
             f"trees_path must hold exactly two Newick trees (each ending in ';'), "
-            f"tree A then tree B; found {len(trees)}."
+            f"tree A then tree B; found {found}."
         )
     return trees[0], trees[1]
 
@@ -775,14 +783,20 @@ def simulate_alignment(
     # hard-wired to DNA, so an LG simulation came back summarised in the DNA
     # alphabet: 3 parsimony-informative sites where the protein count was 48.
     moltype = model_moltype(model)
-    tree = parse_newick(newick)
+
+    def check_tip_count(n: int, least: int = 0) -> None:
+        if not least <= n <= aln_mod.MAX_TAXA:
+            raise ValueError(
+                f"The tree has {n} tips; simulate_alignment takes "
+                f"{aln_mod.MIN_TAXA}-{aln_mod.MAX_TAXA}, the same range infer_tree "
+                "accepts, so that its output can be fed straight back in."
+            )
+
+    # Too many tips is refused before the tree is built; too few after, so a
+    # string that is not one whole tree is refused for that instead.
+    tree = parse_newick(newick, check_size=check_tip_count)
     tips = tree.get_tip_names()
-    if not aln_mod.MIN_TAXA <= len(tips) <= aln_mod.MAX_TAXA:
-        raise ValueError(
-            f"The tree has {len(tips)} tips; simulate_alignment takes "
-            f"{aln_mod.MIN_TAXA}-{aln_mod.MAX_TAXA}, the same range infer_tree "
-            "accepts, so that its output can be fed straight back in."
-        )
+    check_tip_count(len(tips), aln_mod.MIN_TAXA)
     _refuse_unreadable_tip_labels(tips)
     missing = [
         _edge_as_written(e)
@@ -889,7 +903,9 @@ def align_sequences(
         raise AlignmentError(
             f"Unknown sequence_type {sequence_type!r}. Valid: {list(MOLTYPES)}."
         )
-    seqs = parse_fasta(text_or_path(fasta, fasta_path, "fasta", "fasta_path"))
+    text = text_or_path(fasta, fasta_path, "fasta", "fasta_path")
+    aln_mod.refuse_too_many_records(text)
+    seqs = parse_fasta(text)
     # An unusable out_path is known from the path alone: refused before MAFFT
     # runs, not after the whole alignment. The write below checks again.
     if out_path is not None:
@@ -972,7 +988,11 @@ def map_positions(
         raise AlignmentError(
             f"Unknown sequence_type {sequence_type!r}. Valid: {list(MOLTYPES)}."
         )
-    seqs = parse_fasta(text_or_path(fasta, fasta_path, "fasta", "fasta_path"))
+    text = text_or_path(fasta, fasta_path, "fasta", "fasta_path")
+    if not aligned:
+        # Reading an alignment has no sequence cap; making one does.
+        aln_mod.refuse_too_many_records(text)
+    seqs = parse_fasta(text)
     warnings: list[dict[str, Any]] = []
     aligned_by = None
     if aligned:
