@@ -531,38 +531,13 @@ _WRITE_UNDER_A_FILE_SIZE_LIMIT = """
 """
 
 
-@pytest.mark.parametrize(
-    "mode",
-    [
-        pytest.param(
-            "plain",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "write_new_file leaves the truncated file behind when the "
-                    "write fails, so the retry is refused as 'already exists'"
-                ),
-            ),
-        ),
-        pytest.param(
-            "roots",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason=(
-                    "_write_new_file_inside leaves the truncated file behind when "
-                    "the write fails, so the retry is refused as 'already exists'"
-                ),
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize("mode", ["plain", "roots"])
 def test_a_write_that_fails_leaves_nothing_for_the_next_call(tmp_path, mode):
     """`write_new_file` creates the file (O_EXCL, never overwriting), then
     writes. When the write fails (disk full, quota, file-size limit), the
-    refusal says "cannot write", but the file it created stays, holding
-    whatever part of the alignment fit. The next call with the same path is
-    refused as "already exists", and the truncated file reads back as FASTA
-    to any tool given it as `fasta_path`.
+    file it created must not stay, holding whatever part of the alignment
+    fit: the next call with the same path would be refused as "already
+    exists", and the truncated file would read back as FASTA.
 
     In a child process under RLIMIT_FSIZE=1000: a small write succeeds and
     reads back exactly (the positive control); a 3 kB write is refused with
@@ -594,7 +569,10 @@ def test_a_write_that_fails_leaves_nothing_for_the_next_call(tmp_path, mode):
     big = str(folder / "big.fasta")
     assert seen["big"] == [
         "refused",
-        f"out_path: cannot write {big}: [Errno 27] File too large.",
+        (
+            f"out_path: cannot write {big}: [Errno 27] File too large. "
+            "Nothing was left at that path."
+        ),
     ]
 
     assert seen["big_left"] is None, (

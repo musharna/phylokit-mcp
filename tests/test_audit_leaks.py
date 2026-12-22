@@ -239,24 +239,15 @@ def test_write_new_file_closes_what_it_opens_on_every_outcome(
     assert (watch.leaked, watch.warned) == ({}, [])
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "write_new_file leaves a truncated file behind when the write fails "
-        "(EFBIG/ENOSPC), so the path is then refused as 'already exists'"
-    ),
-)
 @pytest.mark.parametrize("under_roots", [False, True], ids=["unrestricted", "roots"])
 def test_a_write_that_fails_leaves_no_partial_file(under_roots, tmp_path):
     """The file size limit makes the kernel refuse the write past 100 bytes.
 
     RLIMIT_FSIZE is the real failure a full disk gives (the write returns short,
     then fails), without needing a full disk. CPython ignores SIGXFSZ, so the
-    write fails with EFBIG instead of killing the process. The caller is told
-    "cannot write"; what it is not told is that the first 100 bytes, a
-    well-formed FASTA header and a truncated row, now sit at the path, and the
-    retry it is invited to make with the same path is refused.
+    write fails with EFBIG instead of killing the process. The first 100 bytes,
+    a well-formed FASTA header and a truncated row, must not stay at the path:
+    a later read would take them, and a retry would be refused.
 
     Positive control: the same text at the same path, without the limit, is
     written whole and its path returned.
@@ -276,7 +267,8 @@ def test_a_write_that_fails_leaves_no_partial_file(under_roots, tmp_path):
             finally:
                 resource.setrlimit(resource.RLIMIT_FSIZE, (soft, hard))
         assert str(refused.value) == (
-            f"out_path: cannot write {target}: [Errno 27] File too large."
+            f"out_path: cannot write {target}: [Errno 27] File too large. "
+            "Nothing was left at that path."
         )
         assert (watch.leaked, watch.warned) == ({}, [])
         left = target.read_bytes() if target.exists() else None

@@ -285,14 +285,6 @@ def _ascii_locale_child(directory) -> dict:
     return out
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "inputs.py:167/229/61 let the codec's UnicodeEncodeError escape for a "
-        "non-ASCII path under a non-UTF-8 locale; the refusal names no parameter"
-    ),
-)
 def test_a_non_ascii_path_under_an_ascii_locale_is_refused_by_name(tmp_path):
     # The file exists under its UTF-8 name, as any UTF-8 client created it.
     (tmp_path / "caf\u00e9.fa").write_text(FASTA, encoding="utf-8")
@@ -304,12 +296,10 @@ def test_a_non_ascii_path_under_an_ascii_locale_is_refused_by_name(tmp_path):
     assert not (tmp_path / "n\u00e9.fa").exists()  # nothing was half-written
 
     for mode in ("open", "roots"):
-        # Today: ['UnicodeEncodeError', "'ascii' codec can't encode
-        # character '\xe9' in position N: ordinal not in range(128)"].
         assert out[f"{mode}:read"][0] == "InputFileError", out
-        assert out[f"{mode}:read"][1].startswith("fasta_path: "), out
+        assert out[f"{mode}:read"][1].startswith("fasta_path contains '\u00e9'"), out
         assert out[f"{mode}:write"][0] == "InputFileError", out
-        assert out[f"{mode}:write"][1].startswith("out_path: "), out
+        assert out[f"{mode}:write"][1].startswith("out_path contains '\u00e9'"), out
 
 
 # Not a speed budget: a server that cannot write its reply (the failure this
@@ -430,14 +420,6 @@ def test_a_server_under_an_ascii_locale_still_speaks_utf8_both_ways(tmp_path):
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "inputs.py:167 lets UnicodeEncodeError escape under a non-UTF-8 locale; "
-        "the client reads the codec's message, with no parameter or path in it"
-    ),
-)
 def test_a_real_server_under_an_ascii_locale_names_the_path_it_cannot_open(
     tmp_path,
 ):
@@ -454,8 +436,6 @@ def test_a_real_server_under_an_ascii_locale_names_the_path_it_cannot_open(
     assert plain.get("isError") is not True, plain
     assert plain["structuredContent"]["robinson_foulds"] == 2
     assert accented["isError"] is True
-    # Today: "Error executing tool compare_trees: 'ascii' codec can't encode
-    # character '\xe9' in position N: ordinal not in range(128)".
     assert accented["content"][0]["text"].startswith(
-        "Error executing tool compare_trees: trees_path: "
+        "Error executing tool compare_trees: trees_path contains '\u00e9'"
     ), accented

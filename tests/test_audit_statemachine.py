@@ -456,24 +456,16 @@ _PARTIAL_WRITE = textwrap.dedent(
 )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "inputs.py:229-236/261-271: a write that fails partway leaves a "
-        "truncated out_path file, and the retry is refused as existing"
-    ),
-)
 @pytest.mark.skipif(sys.platform != "linux", reason="RLIMIT_FSIZE/EFBIG as on Linux")
 def test_a_write_that_fails_partway_leaves_no_partial_file(tmp_path):
     """Failed means not written: no truncated file for a later call to read.
 
     `write_new_file` creates the file (O_EXCL), then writes. A write that
     fails partway (disk full, a file-size limit; here RLIMIT_FSIZE of 16
-    bytes, in a child process so the limit binds nothing else) is refused as
-    "cannot write ... File too large", but the first 16 bytes stay on disk
-    under the name the caller gave. A retry to the same path is refused as
-    "already exists", and `infer_tree(fasta_path=...)` would read the
-    truncated alignment. Both branches fail alike: without roots and under
+    bytes, in a child process so the limit binds nothing else) is refused, and
+    the first 16 bytes must not stay under the name the caller gave: a retry
+    would be refused as "already exists", and `infer_tree(fasta_path=...)`
+    would read the truncated alignment. Both branches fail alike: without roots and under
     them. The positive control is in the same child: a write that fits under
     the limit succeeds, and the retry writes the whole text.
     """
@@ -490,7 +482,8 @@ def test_a_write_that_fails_partway_leaves_no_partial_file(tmp_path):
         path = str(base / f"{label}.fa")
         assert got[label]["small"] == ">a\nAC\n"
         assert got[label]["failed"] == (
-            f"out_path: cannot write {path}: [Errno 27] File too large."
+            f"out_path: cannot write {path}: [Errno 27] File too large. "
+            "Nothing was left at that path."
         )
         assert (got[label]["left"], got[label]["retried"], got[label]["whole"]) == (
             None,

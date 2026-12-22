@@ -223,13 +223,6 @@ print(json.dumps(out))
 
 
 @pytest.mark.parametrize("mode", ["no-roots", "roots"])
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "write_new_file leaves a truncated file when the write fails part-way "
-        "(EFBIG/ENOSPC), then refuses the retry as 'already exists'"
-    ),
-)
 def test_a_write_that_fails_part_way_leaves_no_partial_file(tmp_path, mode):
     """RLIMIT_FSIZE makes the kernel stop the write at 4,096 bytes with EFBIG,
     the same partial-write path a full disk takes. It runs in a child process
@@ -248,9 +241,10 @@ def test_a_write_that_fails_part_way_leaves_no_partial_file(tmp_path, mode):
     # Positive control: under the same limit a file that fits is written whole.
     assert out["small"] == str((tmp_path / "small.fasta").resolve())
     assert (tmp_path / "small.fasta").read_text() == ">a\nACGT\n"
-    assert out["big"] == (f"out_path: cannot write {big}: [Errno 27] File too large.")
-    # The bug: the refusal says it cannot write, and 4,096 bytes of a FASTA
-    # are on disk under the requested name.
+    assert out["big"] == (
+        f"out_path: cannot write {big}: [Errno 27] File too large. "
+        "Nothing was left at that path."
+    )
     assert not big.exists()
 
 
