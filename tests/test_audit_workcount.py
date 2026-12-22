@@ -588,22 +588,13 @@ def test_an_impossible_query_is_refused_before_mafft_runs(launches, query, expec
     assert launches == {}
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="alignment._accepts is an unbounded functools.cache keyed on caller "
-    "characters, so a refused alignment leaves one entry per distinct rejected "
-    "character for the life of the process (alignment.py:34)",
-)
 def test_a_refused_alignment_does_not_grow_the_alphabet_cache_per_character(
     fresh_accepts_cache,
 ):
     """20,000 distinct CJK characters, 5,000 per row in 4 rows (within
     MAX_SITES): the call is refused, as it should be, and the process keeps
-    20,000 cache entries it will never need. The whole of Unicode fits in one
-    call at the size caps, about 1.1 million entries per molecule type. The
-    bound is generous: both alphabets and their case variants are ASCII, so a
-    cache holding only characters that can ever be accepted stays under
-    2 x 128 entries."""
+    no more than the cache's fixed size. Unbounded, it kept all 20,000, and the
+    whole of Unicode fits in one call at the size caps."""
     # Positive control: a valid alignment costs one entry per letter used.
     validate({f"s{i}": "ACGTACGT" for i in range(4)}, "dna")
     assert alignment._accepts.cache_info().currsize == 4
@@ -616,4 +607,5 @@ def test_a_refused_alignment_does_not_grow_the_alphabet_cache_per_character(
     assert message.startswith(
         f"Unrecognised characters for dna: {sorted(cjk)[:8]}. If this is a protein"
     )
-    assert alignment._accepts.cache_info().currsize <= 2 * 128
+    assert alignment._ACCEPTS_CACHE_SIZE < len(cjk)
+    assert alignment._accepts.cache_info().currsize == alignment._ACCEPTS_CACHE_SIZE
