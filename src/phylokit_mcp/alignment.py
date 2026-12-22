@@ -17,6 +17,10 @@ from dataclasses import dataclass
 MIN_TAXA = 4  # below this an unrooted tree has no internal edge to support
 MAX_TAXA = 200
 MAX_SITES = 100_000
+# Why the tree tools stop at MAX_TAXA, for the end of their refusal.
+TREE_CAP_REASON = (
+    " Bootstrap cost grows with taxon count and the server is synchronous."
+)
 
 MOLTYPES: tuple[str, ...] = ("dna", "protein")
 # States that count toward parsimony signal, per molecule type, as cogent3
@@ -43,6 +47,9 @@ _NO_DATA_STATES = {
 # \x1c-\x1e, U+0085, U+2028 and U+2029, which can sit in a header's free-text
 # description; split there, the rest of the description became residues.
 _LINE_BREAK = re.compile(r"\r\n|\r|\n")
+# A header as `parse_fasta` finds one: a line whose first character that is not
+# whitespace is '>'.
+_HEADER = re.compile(r"(?:\A|[\r\n])[^\S\r\n]*>")
 # Every character cogent3 accepts is ASCII, so a few hundred entries hold all
 # the hits. Unbounded, the cache kept one entry per distinct character any
 # caller ever sent: about a million per molecule type, never released.
@@ -157,6 +164,22 @@ class AlignmentStats:
     duplicate_sequences: list[list[str]]
 
 
+def refuse_too_many(n: int, why: str = "") -> None:
+    """Refuse more than MAX_TAXA sequences, naming how many there are."""
+    if n > MAX_TAXA:
+        raise AlignmentError(f"Got {n} sequences; this server caps at {MAX_TAXA}.{why}")
+
+
+def refuse_too_many_records(text: str, why: str = "") -> None:
+    """`refuse_too_many` for FASTA text, before any record is built.
+
+    The records of a file of tiny ones take many times its size. Every header
+    has a '>', so a text without that many needs no reading.
+    """
+    if text.count(">") > MAX_TAXA:
+        refuse_too_many(sum(1 for _ in _HEADER.finditer(text)), why)
+
+
 def parse_fasta(text: str) -> dict[str, str]:
     """Minimal FASTA reader. Sequence names are taken up to the first whitespace."""
     seqs: dict[str, str] = {}
@@ -200,11 +223,7 @@ def validate(seqs: dict[str, str], moltype: str = "dna") -> None:
             "on three or fewer taxa has only one topology, so there is nothing to "
             "infer and no clade that could be supported."
         )
-    if len(seqs) > MAX_TAXA:
-        raise AlignmentError(
-            f"Got {len(seqs)} sequences; this server caps at {MAX_TAXA}. Bootstrap "
-            "cost grows with taxon count and the server is synchronous."
-        )
+    refuse_too_many(len(seqs), TREE_CAP_REASON)
 
     lengths = {len(s) for s in seqs.values()}
     if len(lengths) != 1:

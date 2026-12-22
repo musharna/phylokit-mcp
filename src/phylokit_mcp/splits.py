@@ -46,10 +46,20 @@ def canonical_splits(tree, tip_names: Iterable[str]) -> set[Split]:
         return set()
     ref = min(tips)
     out: set[Split] = set()
-    for edge in tree.get_edge_vector(include_root=False):
+    # The tips below each edge whose parent is still to come, by node identity.
+    # Children come first, so an edge's tips are its children's sets joined;
+    # walking its subtree instead cost the square of the nesting depth.
+    pending: dict[int, Split] = {}
+    for edge in tree.postorder(include_self=False):
         if edge.is_tip():
+            pending[id(edge)] = frozenset((edge.name,))
             continue
-        below = frozenset(t.name for t in edge.tips())
+        parts = [pending.pop(id(child)) for child in edge.children]
+        if len(parts) == 1:
+            # A redundant bracket, `((a,b))`: its child's split over again.
+            pending[id(edge)] = parts[0]
+            continue
+        below = pending[id(edge)] = frozenset().union(*parts)
         side = below if ref not in below else tips - below
         if 2 <= len(side) <= len(tips) - 2:
             out.add(side)

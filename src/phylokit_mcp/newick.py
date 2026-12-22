@@ -25,7 +25,11 @@ label and renaming the internal node instead.
 from __future__ import annotations
 
 from collections import Counter
-from typing import Any
+from contextlib import contextmanager
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:  # pragma: no cover - typing only
+    from collections.abc import Callable, Iterator
 
 
 class TreeInputError(ValueError):
@@ -35,25 +39,26 @@ class TreeInputError(ValueError):
 def _raw_tip_labels(text: str) -> list[str | None]:
     """Tip labels exactly as written, before cogent3 renames duplicates.
 
-    Uses cogent3's own tokeniser and tree-builder callback, so what counts as a
-    tip and a label is the parser's definition rather than a second one written
-    here; the recording subclass only watches what it is handed. It parses
+    Uses cogent3's own parser, so what counts as a tip and a label is its
+    definition rather than a second one written here; the callback only records
+    what it is handed and builds no tree. It parses
     with the option `make_tree` uses, `underscore_unmunge=False`: the parser's
     own default reads an unquoted `_` as a space, so the labels checked would
     not be the tree's (`a_b` and `'a b'` would read as one repeated tip).
     """
-    from cogent3.core.tree import TreeBuilder
+    from cogent3.core.tree import PhyloNode
     from cogent3.parse.newick import parse_string
 
     labels: list[str | None] = []
 
-    class _Recorder(TreeBuilder):
-        def create_edge(self, children, name, *args: Any, **kwargs: Any):
-            if not children:
-                labels.append(name)
-            return super().create_edge(children, name, *args, **kwargs)
+    def record(children: Any, name: str | None, *_: Any) -> None:
+        if children:
+            # Raises on a support that is no number, as building the node does.
+            PhyloNode.parse_token(name)
+        else:
+            labels.append(name)
 
-    parse_string(text, _Recorder().create_edge, underscore_unmunge=False)
+    parse_string(text, record, underscore_unmunge=False)  # type: ignore[arg-type]
     return labels
 
 
@@ -129,17 +134,13 @@ def _build_keeping_tip_labels(text: str, tips: list[str]):
     return tree
 
 
-def parse_newick(text: str, label: str = "newick"):
-    """Parse `text` into a cogent3 tree, or refuse it with the reason."""
-    from cogent3 import make_tree
+@contextmanager
+def _refusing_bad_newick(text: str, label: str) -> Iterator[None]:
+    """Turn what cogent3's parser raises on `text` into a refusal naming it."""
     from cogent3.parse.newick import TreeParseError
 
-    text = text.strip()
-    if not text:
-        raise TreeInputError(f"{label} is empty.")
     try:
-        tree = make_tree(text)
-        tips = _raw_tip_labels(text)
+        yield
     except TreeParseError as exc:
         raise TreeInputError(f"{label} is not valid Newick: {exc}") from exc
     except TypeError as exc:
@@ -158,6 +159,29 @@ def parse_newick(text: str, label: str = "newick"):
         # internal label into a name and a support (`x/y`, `x/1/2`): the
         # caller's text, so it is refused under the argument's name.
         raise TreeInputError(f"{label} is not valid Newick: {exc}") from exc
+
+
+def parse_newick(
+    text: str,
+    label: str = "newick",
+    check_size: Callable[[int], None] | None = None,
+):
+    """Parse `text` into a cogent3 tree, or refuse it with the reason.
+
+    `check_size` is given the number of tips before the tree is built, so a
+    caller with a cap can raise there: a tree is far larger than its text.
+    """
+    from cogent3 import make_tree
+
+    text = text.strip()
+    if not text:
+        raise TreeInputError(f"{label} is empty.")
+    with _refusing_bad_newick(text, label):
+        tips = _raw_tip_labels(text)
+    if check_size is not None:
+        check_size(len(tips))
+    with _refusing_bad_newick(text, label):
+        tree = make_tree(text)
 
     if _text_after_tree(text):
         raise TreeInputError(

@@ -20,6 +20,14 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- **An oversized input is refused without first being built.** Four calls paid
+  for the whole input before a limit was checked, or for the square of it:
+  `compare_trees` on deeply nested redundant brackets took time quadratic in
+  the depth (100 KB held the server for 104 s) and is now linear; a
+  `trees_path` file of many trees, a `simulate_alignment` tree over 200 tips
+  and a FASTA of more than 200 sequences took many times their size in memory.
+  The refusals say the same as before, with exact counts.
+
 - **Ctrl-C during an engine call made from Python no longer breaks the
   process.** Called on the main thread, `infer_tree`,
   `select_substitution_model` and `simulate_alignment` could take the

@@ -97,7 +97,7 @@ def _reference_semicolons(text: str) -> int | None:
 
 def _ours(text: str) -> int | None:
     try:
-        return len(server._split_trees(text)) - 1
+        return len(list(server._split_trees(text))) - 1
     except ValueError:
         return None
 
