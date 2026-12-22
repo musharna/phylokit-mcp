@@ -127,3 +127,14 @@ def test_reproducibility_refuses_an_unhashable_method_as_a_value_error(method):
         engine.reproducibility("bootstrap")["max_support_drift_within_process"] == 0.05
     )
     assert engine.reproducibility("ufboot")["max_support_drift_within_process"] is None
+
+
+def test_only_the_seed_the_simulator_does_not_keep_is_replaced():
+    """AliSim draws a seed of its own when given 2**31 - 1, so that one is
+    handed over as another in range; every other is handed over as given.
+    (tests/test_audit_apimisuse.py repeats the simulation on the real engine.)"""
+    kept = [0, 1, 7, 2**31 - 2]
+    assert [engine.simulator_seed(s) for s in kept] == kept
+    stand_in = engine.simulator_seed(2**31 - 1)
+    assert stand_in == engine.simulator_seed(2**31 - 1)
+    assert 0 < stand_in < 2**31 - 2

@@ -5,11 +5,9 @@ support, 2.0 AIC units, 0.5 gaps, 0.7 resolved) or printed beside one. The
 tests here pin each comparison to exact values on both sides of its line, and
 check that what is PRINTED agrees with what was DECIDED.
 
-Known bugs. A test marked `xfail(strict=True, raises=BugReproduced)`
-reproduces a bug found by this audit; the bugs are listed in the pull request
-that added this file, with the line, the input and what the caller sees. The
-source is left unchanged on purpose: the fixes belong to the pull requests
-that own those modules. `BugReproduced` is raised by `bug_unless`, and ONLY
+Known bugs. A test marked `xfail(strict=True, raises=BugReproduced)` reproduces
+an open bug. None is left: each bug this audit found is fixed and its test
+unmarked. `BugReproduced` is raised by `bug_unless`, and ONLY
 there, at the one check that pins the bug. Each such test also holds its
 positive controls as plain `assert`s; a control that breaks raises
 AssertionError, which `raises=BugReproduced` does not match, so it is reported
@@ -178,10 +176,6 @@ NESTED = {
 }
 
 
-@known_bug(
-    "a model exactly 2.0 AIC units behind is left out of "
-    "indistinguishable_from_best: the delta accumulates to 2.0000000000002"
-)
 def test_a_delta_of_exactly_two_is_indistinguishable(monkeypatch):
     monkeypatch.setattr(inference, "model_finder_stats", lambda aln, seed: NESTED)
     out = select_model({t: "ACGTACGTAC" for t in "abcd"}, criterion="AIC", top_n=4)
@@ -305,10 +299,6 @@ def _resolved(n_supported: int, n_clades: int) -> BootstrapResult:
     )
 
 
-@known_bug(
-    "poorly_resolved prints 16/23 (0.696) as 'Only 70% of clades clear "
-    "0.70 support', rounding up to the line it says was missed"
-)
 def test_poorly_resolved_never_prints_the_line_it_fired_below():
     # Positive controls: 17 of 23 (0.739) clears 0.7, and 11 of 22 prints 50%.
     assert poorly_resolved(_resolved(17, 23)) is None
@@ -341,10 +331,6 @@ def _gap_rows(gaps_per_row: int) -> dict[str, str]:
     }
 
 
-@known_bug(
-    "summarise rounds fraction_gaps to 4 places before gappy_alignment "
-    "compares it with 0.5, so 49.996% gaps fires the >=50% advisory"
-)
 def test_gappy_threshold_is_compared_before_rounding():
     # Positive controls: exactly half gaps fires, at 0.5; 49,992 of 100,000
     # (0.49992) rounds to 0.4999 and does not fire.

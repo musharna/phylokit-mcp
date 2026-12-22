@@ -16,11 +16,17 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 
-from .engine import build_tree, engine_model, piqtree
+from .engine import build_tree, engine_model, piqtree, uninterrupted
 
 # Conventional readings of an information-criterion gap. Burnham & Anderson
 # (2002) treat models within ~2 of the best as essentially indistinguishable.
 DELTA_INDISTINGUISHABLE = 2.0
+# The decimals a delta is reported to, and compared with that line at. Two
+# models exactly 2 apart come out of the float subtraction as 2.0000000000002,
+# so the reply printed a delta of 2.0 and left the model out of the ties. The
+# rest of the rounding is under the optimiser's own noise
+# (SAME_MODEL_LNL_TOLERANCE).
+DELTA_DECIMALS = 3
 CRITERIA = ("AIC", "AICc", "BIC")
 
 
@@ -42,7 +48,7 @@ class ModelScore:
             "aic": round(self.aic, 3),
             "aicc": None if self.aicc is None else round(self.aicc, 3),
             "bic": round(self.bic, 3),
-            "delta": round(self.delta, 3),
+            "delta": round(self.delta, DELTA_DECIMALS),
         }
 
 
@@ -285,7 +291,8 @@ def model_finder_stats(aln, seed: int) -> dict:
 
     names = aln.names
     raw = yaml.safe_load(
-        mf.iq_model_finder(
+        uninterrupted(
+            mf.iq_model_finder,
             names,
             [str(s) for s in aln.iter_seqs(names)],
             process_rand_seed_nonzero(seed),
@@ -346,7 +353,11 @@ def select_model(
     if not ranked:
         raise RuntimeError("model_finder returned no scoreable models.")
 
-    ties = [m for m in ranked[1:] if m.delta <= DELTA_INDISTINGUISHABLE]
+    ties = [
+        m
+        for m in ranked[1:]
+        if round(m.delta, DELTA_DECIMALS) <= DELTA_INDISTINGUISHABLE
+    ]
     best_by = {c: rank_models(stats, n_sites, c)[0].name for c in CRITERIA}
     # A named set is returned whole: it was asked for model by model.
     shown = ranked if models is not None else ranked[: max(1, top_n)]
@@ -404,8 +415,10 @@ def _require_finite_parameters(model: str, parsed) -> None:
     and reported as `JC+G{-1}`; a shape under MIN_GAMMA_SHAPE is fitted as
     MIN_GAMMA_SHAPE; one above MAX_FIXED_GAMMA_SHAPE can hold the engine for
     many minutes; and a negative free-rate weight is fitted as a negative
-    share of the sites. These are read from piqtree's parsed rate model, whose
-    attributes hold the values `str(parsed)` writes.
+    share of the sites. A category count below 1 (`JC+G0`, `JC+R-1`) it does
+    refuse, but only once the run has started, which read as a crash. These are
+    read from piqtree's parsed rate model, whose attributes hold the values
+    `str(parsed)` writes.
     """
     for group in re.findall(r"\{([^{}]*)\}", str(parsed)):
         for item in group.split(","):
@@ -423,6 +436,13 @@ def _require_finite_parameters(model: str, parsed) -> None:
     # API, which `benchmarks/perf` counts. Each is None where the model has no
     # rate model or leaves its values to be estimated.
     rate_model = getattr(getattr(parsed, "rate_type", None), "rate_model", None)
+    categories = getattr(rate_model, "rate_categories", None)
+    if categories is not None and categories < 1:
+        raise ValueError(
+            f"Model {model!r} asks for {categories} rate categories. IQ-TREE "
+            "needs at least 1; write '+G' or '+R' with no number for its "
+            "default of 4."
+        )
     shape = getattr(rate_model, "alpha", None)
     if shape is not None and not MIN_GAMMA_SHAPE <= shape <= MAX_FIXED_GAMMA_SHAPE:
         raise ValueError(

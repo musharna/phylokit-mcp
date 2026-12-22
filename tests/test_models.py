@@ -694,3 +694,26 @@ def test_the_tool_refusals_name_the_arguments():
     assert str(exc.value) == (
         "criterion must be one of ('AIC', 'AICc', 'BIC'), got 'aic'"
     )
+
+
+def test_a_tie_is_judged_on_the_delta_the_reply_prints(monkeypatch):
+    """Exactly 2 apart in decimal, 2.0000000000002 in floating point: printed
+    as 2.0, so it is within 2.0. One more in the last digit printed, 2.001, is
+    not. Positive control: a model clearly inside the line."""
+    _scripted_model_finder(
+        monkeypatch,
+        {
+            "best": FakeStat(-1018.1525, 5),
+            "inside": FakeStat(-1017.6525, 6),
+            "on": FakeStat(-1018.1525, 6),
+            "past": FakeStat(-1018.153, 6),
+        },
+    )
+    result = select_model(DNA20)
+    assert {m["model"]: m["delta"] for m in result["ranking"]} == {
+        "best": 0.0,
+        "inside": 1.0,
+        "on": 2.0,
+        "past": 2.001,
+    }
+    assert result["indistinguishable_from_best"] == ["inside", "on"]

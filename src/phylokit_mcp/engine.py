@@ -10,9 +10,13 @@ necessary but NOT sufficient -- see the measurement below.
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import numbers
 import os
+import signal
+import threading
+from collections.abc import Callable
 from typing import Any
 
 # Set BEFORE the import below. IQ-TREE reads these when its thread pool
@@ -31,6 +35,16 @@ _INSTALL_HINT = (
 _piqtree: Any = None
 
 
+class PiqtreeUnavailableError(RuntimeError, ValueError):
+    """piqtree cannot be imported. A refusal: the message is the instruction.
+
+    A ValueError because that is what the server passes on to an MCP caller
+    whole (as `msa.MafftUnavailableError` is for MAFFT); as a RuntimeError only,
+    the install hint was masked as a crash. Still a RuntimeError for code that
+    catches it as one.
+    """
+
+
 def piqtree() -> Any:
     """The piqtree module, with an install error that names the fix.
 
@@ -43,9 +57,52 @@ def piqtree() -> Any:
         try:
             import piqtree as _p
         except ImportError as exc:  # pragma: no cover - environment-dependent
-            raise RuntimeError(_INSTALL_HINT) from exc
+            raise PiqtreeUnavailableError(_INSTALL_HINT) from exc
         _piqtree = _p
     return _piqtree
+
+
+def uninterrupted(call: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """`call(*args, **kwargs)`, with Python signal handlers held until it ends.
+
+    For the length of an engine call piqtree (0.8.3, `iqtree._decorator`)
+    chdirs into a scratch directory and points fds 1 and 2 at /dev/null, and
+    puts both back in a `finally`. Python runs a signal's handler at its next
+    check after IQ-TREE returns, which is often inside that `finally`: a
+    handler that raises (Ctrl-C's KeyboardInterrupt, a SIGTERM handler that
+    exits, a SIGALRM timeout) stopped it part-way, and the process was left in
+    a deleted directory, or with its output on /dev/null, or with the scratch
+    directory on disk. So every handler written in Python is held here and run
+    once the call is over. That delays no one: IQ-TREE cannot be interrupted,
+    so the handler was already waiting for it.
+
+    Python runs handlers in the main thread only, so on any other thread (the
+    server's engine calls) there is nothing to hold, and `signal.signal` would
+    refuse.
+    """
+    if threading.current_thread() is not threading.main_thread():
+        return call(*args, **kwargs)
+    handlers: dict[int, Any] = {
+        signum: handler
+        for signum in signal.valid_signals()
+        if callable(handler := signal.getsignal(signum))
+    }
+    arrived: dict[int, Any] = {}
+
+    def deliver() -> None:
+        # Every held signal's handler runs, even after one of them raises.
+        with contextlib.ExitStack() as due:
+            for signum, frame in arrived.items():
+                due.callback(handlers[signum], signum, frame)
+
+    # Left in reverse: each handler is put back, then the held ones run.
+    with contextlib.ExitStack() as after:
+        after.callback(deliver)
+        for signum, handler in handlers.items():
+            after.callback(signal.signal, signum, handler)
+            # Called as (signum, frame): records the first of each signal.
+            signal.signal(signum, arrived.setdefault)
+        return call(*args, **kwargs)
 
 
 def engine_version() -> str:
@@ -84,8 +141,7 @@ def engine_model(model: str) -> Any:
     (measured on piqtree 0.8.3: 'GTR+F+ASC+G4' and 'GTR+F+G4+ASC' fit the same
     model), so the rest is parsed by piqtree and +ASC is written after it.
     """
-    # This module pins the threads when it is imported, so piqtree is imported
-    # under the pin.
+    piqtree()  # its refusal names the install; the import below has none
     from piqtree.model import Model, make_model
 
     head, *components = model.split("+")
@@ -142,7 +198,7 @@ def build_tree(
     spec = engine_model(model) if ASCERTAINMENT in model.split("+") else model
     errors = importlib.import_module("piqtree.exceptions")
     try:
-        return pt.build_tree(aln, spec, **kwargs)
+        return uninterrupted(pt.build_tree, aln, spec, **kwargs)
     except errors.ParseIqTreeError as exc:
         if str(exc) != LNL_NOT_FOUND:
             raise
@@ -184,7 +240,8 @@ def _search_again(
     names = aln.names
     seqs = [str(seq) for seq in aln.iter_seqs(names)]
     tree_yaml = load_yaml(
-        iq.iq_build_tree(
+        uninterrupted(
+            iq.iq_build_tree,
             names,
             seqs,
             str(model_spec),
@@ -319,6 +376,21 @@ _NOTES = {
 SEED_MIN = 0
 # IQ-TREE takes the seed as a C int; numpy's generator needs it non-negative.
 SEED_MAX = 2**31 - 1
+
+
+# The seed the simulator is handed for SEED_MAX. Given 2**31 - 1, AliSim
+# (piqtree 0.8.3) draws a new seed of its own on every call, where 0 and
+# 2**31 - 2 are fixed. No value is spare (-s simulates as s does), so this one
+# simulates as another does, chosen once at random, as piqtree does for the
+# entry points that read 0 that way (`process_rand_seed_nonzero`). The tree
+# search takes SEED_MAX as it is: with the clock frozen, 12 searches under it
+# gave one tree, where 12 other seeds gave three.
+_SEED_MAX_SIMULATES_AS = 1929191114
+
+
+def simulator_seed(seed: int) -> int:
+    """The seed to hand AliSim so that `seed` fixes the simulation."""
+    return _SEED_MAX_SIMULATES_AS if seed == SEED_MAX else seed
 
 
 def is_integer(value: object) -> bool:

@@ -16,10 +16,9 @@ compared whole. mutmut 3.8.1 does not mutate text inside an f-string, so the
 message's first sentence never reaches a survivor list; it is compared whole
 all the same.
 
-The firing cases are chosen so the whole percentage is the same rounded or
-truncated (69.2%, 33.3%). The message rounds, so from 69.5% up to the line it
-reads "Only 70%" while the advisory fires. Whether that should read 69% is a
-wording decision for the owner, so no case here pins it either way.
+The message rounds to a whole percentage. From 69.5% up to the line that read
+"Only 70%" while the advisory fired, so there, and only there, it carries the
+decimals it needs to read below the line (69.6%).
 """
 
 from __future__ import annotations
@@ -74,6 +73,23 @@ def test_a_tree_exactly_on_the_line_is_resolved_and_one_below_it_is_not():
             "honest representation."
         ),
         "fraction_resolved": 0.692,
+    }
+
+
+def test_a_share_that_rounds_to_the_line_is_printed_below_it():
+    """16 of 23 (0.6957) read "Only 70%", the line it fell below. 139 of 200 is
+    69.5% exactly, a tie that rounds up to 70, and 1399 of 2000 (69.95%) needs a
+    second decimal. Positive control: 15 of 23 (65.2%) is still a whole
+    percentage."""
+    shown = {
+        (n, of): poorly_resolved(_tree(n, of))["message"].split(" of clades")[0]
+        for n, of in [(15, 23), (16, 23), (139, 200), (1399, 2000)]
+    }
+    assert shown == {
+        (15, 23): "Only 65%",
+        (16, 23): "Only 69.6%",
+        (139, 200): "Only 69.5%",
+        (1399, 2000): "Only 69.95%",
     }
 
 

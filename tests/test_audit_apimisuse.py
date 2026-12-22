@@ -2,19 +2,11 @@
 repeated, and whether the answer is a refusal that names the problem or a
 result that quietly describes something else.
 
-Each `xfail(strict=True)` below reproduces a bug found by this audit. The
-declared exception is `KnownBug`, which nothing but this file raises, and each
-test raises it in one place only: at the misuse call, and only when that call
-shows the recorded symptom. A positive control that breaks raises its own
-AssertionError or refusal, which is not `KnownBug`, so the run turns red
-instead of reading as the old bug. A fix that lands makes the test pass, which
-a strict xfail also reports as a failure, so the marker goes with the fix.
-Every test puts the legitimate path first, as its positive control.
-
-Source modules were not edited (other open PRs touch every one of them); each
-bug is recorded here for the fix to flip. Bugs fixed on main while this file
-was open keep their tests, unmarked, as regression tests; their docstrings
-name the fix.
+Every bug this audit found is fixed; its test stays as the regression test.
+`KnownBug`, which nothing but this file raises, says the recorded symptom is
+back: it is raised at the misuse call only, so a positive control that breaks
+(an AssertionError or a refusal) does not read as the old bug. Every test puts
+the legitimate path first, as its positive control.
 """
 
 from __future__ import annotations
@@ -47,10 +39,6 @@ from .conftest import TRUE_NEWICK
 
 class KnownBug(Exception):
     """The recorded symptom, seen at the misuse call. Raised only there."""
-
-
-def known_bug(reason: str):
-    return pytest.mark.xfail(strict=True, raises=KnownBug, reason=reason)
 
 
 # Two four-taxon trees that disagree on their one clade. Splits are anchored on
@@ -207,10 +195,6 @@ def test_simulate_alignment_called_again_with_one_seed_returns_the_same_result()
     assert simulate_alignment(TRUE_NEWICK, length=50, seed=1)["fasta"] != results[0]
 
 
-@known_bug(
-    "validate_seed admits 2**31-1, but IQ-TREE's simulator seeds that value "
-    "from the clock, so each call returns different rows under one seed"
-)
 def test_the_largest_seed_validate_seed_admits_is_a_fixed_seed_too():
     # Positive control: one below it reproduces (as in the test above).
     first, *again = _three_repeats(SEED_MAX - 1)
@@ -287,10 +271,6 @@ def test_map_column_takes_a_numpy_integer_as_the_count_it_is():
 # --- roots: a policy set with the wrong type -------------------------------
 
 
-@known_bug(
-    "set_roots iterates a bare string by character, so set_roots('/srv') makes "
-    "'/' a root and every path on the host readable"
-)
 def test_set_roots_given_one_path_as_a_string_does_not_open_every_path(
     tmp_path, no_roots
 ):
