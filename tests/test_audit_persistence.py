@@ -146,13 +146,6 @@ def _write_capped(path: Path, text: str, cap: int) -> subprocess.CompletedProces
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "inputs.py:229-236 leaves the partly written out_path file behind when the "
-        "write fails, so the retry is refused and the truncated file is readable"
-    ),
-)
 def test_a_write_that_fails_part_way_leaves_no_file_behind(tmp_path):
     rows = "".join(f">t{i}\n{'ACGT' * 25}\n" for i in range(8))
     assert len(rows.encode()) == 840
@@ -168,11 +161,12 @@ def test_a_write_that_fails_part_way_leaves_no_file_behind(tmp_path):
     done = _write_capped(part, rows, cap=315)
     assert done.returncode == 0
     assert done.stdout == (
-        f"REFUSED out_path: cannot write {part}: [Errno 27] File too large."
+        f"REFUSED out_path: cannot write {part}: [Errno 27] File too large. "
+        "Nothing was left at that path."
     )
     # The caller was told the write failed. A retry of the same call must then
     # be able to succeed, and no other tool may read a fragment as if it were
-    # the alignment. Today the first 315 bytes stay: three whole records, which
+    # the alignment: the first 315 bytes are three whole records, which would
     # read back as a smaller, well-formed alignment.
     assert not part.exists(), (
         part.stat().st_size,

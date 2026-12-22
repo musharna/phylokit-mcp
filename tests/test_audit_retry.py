@@ -205,24 +205,13 @@ print(json.dumps(report))
 """
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AssertionError,
-    reason=(
-        "write_new_file leaves a truncated file at the path when the write "
-        "fails after the create, and the retry is refused as 'already exists'"
-    ),
-)
 @pytest.mark.parametrize("mode", ["unrestricted", "roots"])
 def test_a_write_that_fails_part_way_leaves_no_truncated_file(tmp_path, mode):
-    """inputs.py:228-236 (no roots) and inputs.py:260-271 (roots).
-
-    The file is created with O_EXCL, then written. When the write fails --
+    """The file is created with O_EXCL, then written. When the write fails --
     here a real kernel file-size limit (RLIMIT_FSIZE, 100 bytes) in a child
-    process, the same EFBIG/ENOSPC path a full disk takes -- the refusal says
-    "cannot write", but the first 100 bytes stay on disk under the caller's
-    name. The retry is then refused as "already exists", and the truncated
-    file is what a later `fasta_path` would read.
+    process, the same EFBIG/ENOSPC path a full disk takes -- the first 100
+    bytes must not stay under the caller's name: the retry would be refused as
+    "already exists", and a later `fasta_path` would read the truncated file.
     """
     proc = subprocess.run(
         [sys.executable, "-c", _WRITE_UNDER_A_SIZE_LIMIT, str(tmp_path), mode],
@@ -239,7 +228,8 @@ def test_a_write_that_fails_part_way_leaves_no_truncated_file(tmp_path, mode):
     assert report["small"] == [os.path.join(real, "small.fasta"), ">a\nACGT\n"]
     target = tmp_path / "large.fasta"
     assert report["first"] == (
-        f"out_path: cannot write {target}: [Errno 27] File too large."
+        f"out_path: cannot write {target}: [Errno 27] File too large. "
+        "Nothing was left at that path."
     )
     assert report["left_behind"] is None, (
         f"the write was refused but left {report['left_behind']} bytes at {target}"
