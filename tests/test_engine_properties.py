@@ -92,6 +92,11 @@ NOT_INTEGERS = (
 )
 
 
+def _name(value):
+    """A test name without a backslash or an address (tests/test_mutmut_copy.py says why)."""
+    return "object()" if type(value) is object else ascii(value).replace("\\", "/")
+
+
 def _integer_rows():
     """Every boundary in every integer type that can hold it."""
     rows = []
@@ -132,7 +137,7 @@ def test_is_integer_takes_every_integer_type(value):
     assert engine.is_integer(value) is True
 
 
-@pytest.mark.parametrize("value", NOT_INTEGERS, ids=repr)
+@pytest.mark.parametrize("value", NOT_INTEGERS, ids=_name)
 def test_is_integer_refuses_bools_and_every_non_integer(value):
     """bool is an int subclass and numpy's bool_ an integer-like scalar; both
     would be taken as 0 or 1 by a bare isinstance(value, int). A float that
@@ -156,7 +161,7 @@ def test_validate_seed_accepts_exactly_the_range_in_any_integer_type(value):
     assert engine.validate_seed(HIGH) is None  # positive control, same test
 
 
-@pytest.mark.parametrize("value", NOT_INTEGERS, ids=repr)
+@pytest.mark.parametrize("value", NOT_INTEGERS, ids=_name)
 def test_validate_seed_refuses_every_non_integer_before_comparing(value):
     """A string, None or a list used to reach the range comparison and raise a
     bare TypeError; NaN compares False both ways. Each is the same ValueError
@@ -253,7 +258,7 @@ def test_the_two_methods_say_different_things():
         {"bootstrap": 0.05},
         np.array(["bootstrap"]),
     ],
-    ids=repr,
+    ids=_name,
 )
 def test_reproducibility_refuses_every_unmeasured_method_by_name(method):
     """Near misses are not normalised into a measured method -- a claim is
