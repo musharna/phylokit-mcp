@@ -432,13 +432,17 @@ class _Stdio:
 
 
 def _squash(text: str) -> str:
-    """The log with all whitespace removed: rich wraps long lines at 80 columns."""
+    """The log with all whitespace removed, so a wrapped line still matches."""
     return re.sub(r"\s+", "", text)
 
 
 def _env(**extra: str) -> dict[str, str]:
     env = dict(os.environ)
     env.pop("PHYLOKIT_ROOTS", None)
+    # Where rich is installed (mutmut brings it), the SDK logs through it, and at
+    # 80 columns it wraps a message around the file:line column: "raised an
+    # server.py:455 unexpected exception".
+    env["COLUMNS"] = "1000"
     env.update(extra)
     return env
 

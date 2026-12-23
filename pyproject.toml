@@ -113,4 +113,13 @@ ignore_missing_imports = true
 # nightly. The fork server never runs tests itself: 0 of 19.
 process_isolation = "forkserver"
 source_paths = ["src"]
-also_copy = [".editorconfig", ".github", ".gitignore", ".mcp.json", ".pre-commit-config.yaml", ".zenodo.json", "CHANGELOG.md", "CITATION.cff", "CLAUDE.md", "CONTRIBUTING.md", "LESSONS.md", "LICENSE", "NOTICE", "README.md", "SECURITY.md", "assets", "benchmarks", "docs", "glama.json", "scripts", "server.json"]
+# mutmut runs the suite inside its own copy, mutants/. Every tracked top-level
+# entry goes into it, so a test that reads one still passes there
+# (tests/test_mutmut_copy.py keeps this list complete).
+also_copy = [".editorconfig", ".github", ".gitignore", ".mcp.json", ".pre-commit-config.yaml", ".zenodo.json", "CHANGELOG.md", "CITATION.cff", "CLAUDE.md", "CONTRIBUTING.md", "LESSONS.md", "LICENSE", "NOTICE", "README.md", "REVIEW.md", "SECURITY.md", "assets", "benchmarks", "docs", "glama.json", "scripts", "server.json"]
+pytest_add_cli_args = [
+    # Reads the name of the function a traceback ends in; mutmut's copy renames each function.
+    "--deselect", "tests/test_audit_logging.py::test_a_crash_is_logged_with_its_cause_and_frame_while_the_client_sees_only_the_tool",
+    # Looks for exact lines of src/; mutmut's copy repeats each one once per mutant.
+    "--deselect", "tests/test_mutate_anchors.py::test_every_mutant_the_script_applies_finds_its_anchor_once",
+]

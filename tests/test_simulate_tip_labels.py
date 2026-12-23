@@ -57,7 +57,12 @@ def test_the_character_classes_cover_ascii_and_do_not_overlap():
     assert not RENAMED & UNREADABLE
 
 
-@pytest.mark.parametrize("ch", sorted(UNREADABLE - {"\n"}), ids=repr)
+def _name(value):
+    """A test name without a backslash (tests/test_mutmut_copy.py says why)."""
+    return ascii(value).replace("\\", "/")
+
+
+@pytest.mark.parametrize("ch", sorted(UNREADABLE - {"\n"}), ids=_name)
 def test_a_label_iqtree_cannot_read_is_refused_before_the_engine(ch, monkeypatch):
     label = f"a{ch}b"
     tree = _tree(label)
@@ -80,7 +85,7 @@ def test_a_label_iqtree_cannot_read_is_refused_before_the_engine(ch, monkeypatch
     )
 
 
-@pytest.mark.parametrize("ch", [" ", ",", ":", "é"], ids=repr)
+@pytest.mark.parametrize("ch", [" ", ",", ":", "é"], ids=_name)
 def test_the_engine_itself_fails_or_misreads_those_labels(ch, monkeypatch):
     """What the check stands in front of: the real engine, given the label."""
     from piqtree.exceptions import IqTreeError
@@ -121,7 +126,7 @@ def test_the_engine_itself_merges_those_labels(monkeypatch):
     assert sorted(_names(result)) == ["a_b", "d", "e"]
 
 
-@pytest.mark.parametrize("ch", sorted(VERBATIM - NOT_A_NAME), ids=repr)
+@pytest.mark.parametrize("ch", sorted(VERBATIM - NOT_A_NAME), ids=_name)
 def test_a_label_iqtree_keeps_is_simulated_under_its_own_name(ch):
     label = f"a{ch}b"
     result = server.simulate_alignment(_tree(label), "JC", 20, 1)
@@ -131,7 +136,7 @@ def test_a_label_iqtree_keeps_is_simulated_under_its_own_name(ch):
     assert server._load(result["fasta"], "dna") == server.parse_fasta(result["fasta"])
 
 
-@pytest.mark.parametrize("ch", sorted(RENAMED | NOT_A_NAME), ids=repr)
+@pytest.mark.parametrize("ch", sorted(RENAMED | NOT_A_NAME), ids=_name)
 def test_a_label_renamed_or_not_a_sequence_name_is_refused_before_the_engine(
     ch, monkeypatch
 ):
@@ -157,7 +162,7 @@ def test_a_label_renamed_or_not_a_sequence_name_is_refused_before_the_engine(
     )
 
 
-@pytest.mark.parametrize("ch", sorted(RENAMED | NOT_A_NAME), ids=repr)
+@pytest.mark.parametrize("ch", sorted(RENAMED | NOT_A_NAME), ids=_name)
 def test_the_engine_itself_renames_or_keeps_those_labels(ch, monkeypatch):
     """What the refusal stands in front of: the real engine, given the label,
     returns a row infer_tree cannot take or one not named as the tip."""
