@@ -60,15 +60,20 @@ def fasta_hard(hard_alignment: dict) -> str:
     return hard_alignment["fasta"]
 
 
-def pytest_configure():
+def pytest_collection_finish():
     """Keep mutmut's statistics mode out of the processes the tests start.
 
     In that mode every mutated function asks mutmut for its settings, and a
     process started outside mutants/ has none and dies. Without the variable
     mutmut uses its own copy of the mode here, and a child runs the plain code.
+    Not sooner: some test files read the variable as they load, to skip.
     """
     if os.environ.get("MUTANT_UNDER_TEST") == "stats":
         del os.environ["MUTANT_UNDER_TEST"]
+
+
+def pytest_configure():
+    """Name mutmut's workers, and import the MCP client under the real stderr."""
     # Under forkserver mutmut leaves its workers untitled, and the nightly finds
     # the mutants its time limit cut off by this title.
     name = os.environ.get("MUTANT_UNDER_TEST", "")
